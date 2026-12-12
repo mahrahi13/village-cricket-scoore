@@ -1,0 +1,620 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'mahrahi774@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrappedAdmin() ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN' &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+        )
+      );
+    }
+
+    function isScorerForMatch(matchId) {
+      return isVerifiedUser() && (
+        isAdmin() ||
+        (
+          exists(/databases/$(database)/documents/matches/$(matchId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/matches/$(matchId)).data.assignedScorerIds
+        )
+      );
+    }
+
+    function isPublishedMatch(matchId) {
+      return exists(/databases/$(database)/documents/matches/$(matchId)) &&
+        get(/databases/$(database)/documents/matches/$(matchId)).data.published == true;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'assignedMatchIds', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'assignedMatchIds', 'active', 'createdAt', 'updatedAt']) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['ADMIN', 'SCORER', 'VIEWER'] &&
+        data.assignedMatchIds is list && data.assignedMatchIds.size() <= 20 &&
+        (data.assignedMatchIds.size() == 0 || isValidId(data.assignedMatchIds[0])) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInningsSummary(summary) {
+      return summary is map &&
+        summary.keys().hasAll(['battingTeamId', 'bowlingTeamId', 'runs', 'wickets', 'legalBalls', 'scheduledOvers', 'isAllOut', 'oversDisplay']) &&
+        summary.keys().hasOnly(['battingTeamId', 'bowlingTeamId', 'runs', 'wickets', 'legalBalls', 'scheduledOvers', 'isAllOut', 'oversDisplay', 'maxWickets']) &&
+        isValidId(summary.battingTeamId) &&
+        isValidId(summary.bowlingTeamId) &&
+        summary.runs is int && summary.runs >= 0 && summary.runs <= 2000 &&
+        summary.wickets is int && summary.wickets >= 0 && summary.wickets <= 10 &&
+        summary.legalBalls is int && summary.legalBalls >= 0 && summary.legalBalls <= 600 &&
+        summary.scheduledOvers is int && summary.scheduledOvers >= 1 && summary.scheduledOvers <= 50 &&
+        summary.isAllOut is bool &&
+        summary.oversDisplay is string && summary.oversDisplay.size() >= 1 && summary.oversDisplay.size() <= 16 &&
+        (!('maxWickets' in summary) || (summary.maxWickets is int && summary.maxWickets >= 1 && summary.maxWickets <= 10));
+    }
+
+    function isValidPlayerPerfItem(item) {
+      return item is map &&
+        item.keys().hasAll(['playerId', 'name', 'teamId', 'runs', 'balls', 'fours', 'sixes', 'isOut', 'oversBalls', 'maidens', 'runsConceded', 'wickets']) &&
+        item.keys().hasOnly(['playerId', 'name', 'teamId', 'runs', 'balls', 'fours', 'sixes', 'isOut', 'oversBalls', 'maidens', 'runsConceded', 'wickets']) &&
+        isValidId(item.playerId) &&
+        item.name is string && item.name.size() >= 1 && item.name.size() <= 80 &&
+        isValidId(item.teamId) &&
+        item.runs is int && item.runs >= 0 && item.runs <= 1000 &&
+        item.balls is int && item.balls >= 0 && item.balls <= 600 &&
+        item.fours is int && item.fours >= 0 && item.fours <= 200 &&
+        item.sixes is int && item.sixes >= 0 && item.sixes <= 200 &&
+        item.isOut is bool &&
+        item.oversBalls is int && item.oversBalls >= 0 && item.oversBalls <= 600 &&
+        item.maidens is int && item.maidens >= 0 && item.maidens <= 100 &&
+        item.runsConceded is int && item.runsConceded >= 0 && item.runsConceded <= 500 &&
+        item.wickets is int && item.wickets >= 0 && item.wickets <= 10;
+    }
+
+    function isValidTournament(data) {
+      return data.keys().hasAll(['name', 'shortCode', 'district', 'venue', 'ballType', 'format', 'oversPerInnings', 'teamCount', 'matchesTotal', 'matchesCompleted', 'status', 'startDate', 'organizer', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'name', 'shortCode', 'district', 'venue', 'ballType', 'format', 'stageFormat',
+          'oversPerInnings', 'teamCount', 'matchesTotal', 'matchesCompleted', 'status',
+          'startDate', 'endDate', 'organizer', 'logoUrl', 'bannerUrl',
+          'winPoints', 'tiePoints', 'noResultPoints', 'championTeamId', 'playerOfTournament',
+          'published', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 4 && data.name.size() <= 120 &&
+        data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 6 &&
+        data.district is string && data.district.size() >= 2 && data.district.size() <= 60 &&
+        data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 120 &&
+        data.ballType in ['Tape Tennis', 'Hard Tennis', 'Leather Ball'] &&
+        data.format in ['T10', 'T12', 'T15', 'T20', 'Custom'] &&
+        (!('stageFormat' in data) || data.stageFormat in ['League', 'Knockout', 'Group + Knockout']) &&
+        data.oversPerInnings is int && data.oversPerInnings >= 1 && data.oversPerInnings <= 50 &&
+        data.teamCount is int && data.teamCount >= 2 && data.teamCount <= 64 &&
+        data.matchesTotal is int && data.matchesTotal >= 1 && data.matchesTotal <= 500 &&
+        data.matchesCompleted is int && data.matchesCompleted >= 0 && data.matchesCompleted <= 500 &&
+        data.status in ['ACTIVE', 'UPCOMING', 'COMPLETED'] &&
+        data.startDate is string && data.startDate.size() >= 4 && data.startDate.size() <= 32 &&
+        (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 32)) &&
+        data.organizer is string && data.organizer.size() >= 2 && data.organizer.size() <= 100 &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500)) &&
+        (!('bannerUrl' in data) || (data.bannerUrl is string && data.bannerUrl.size() <= 500)) &&
+        (!('winPoints' in data) || (data.winPoints is int && data.winPoints >= 1 && data.winPoints <= 10)) &&
+        (!('tiePoints' in data) || (data.tiePoints is int && data.tiePoints >= 0 && data.tiePoints <= 10)) &&
+        (!('noResultPoints' in data) || (data.noResultPoints is int && data.noResultPoints >= 0 && data.noResultPoints <= 10)) &&
+        (!('championTeamId' in data) || isValidId(data.championTeamId)) &&
+        (!('playerOfTournament' in data) || (data.playerOfTournament is string && data.playerOfTournament.size() <= 120)) &&
+        data.published is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeam(data) {
+      return data.keys().hasAll(['name', 'shortCode', 'district', 'tournamentId', 'captainName', 'primaryColor', 'secondaryColor', 'matchesPlayed', 'wins', 'losses', 'ties', 'points', 'nrr', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'name', 'shortCode', 'district', 'tournamentId', 'groupName', 'captainName', 'managerName',
+          'logoUrl', 'primaryColor', 'secondaryColor', 'matchesPlayed', 'wins', 'losses', 'ties',
+          'noResults', 'points', 'nrr', 'runsFor', 'ballsFacedAdjusted', 'runsAgainst', 'ballsBowledAdjusted',
+          'highestScore', 'formStreak', 'published', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 80 &&
+        data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 4 &&
+        data.district is string && data.district.size() >= 2 && data.district.size() <= 60 &&
+        isValidId(data.tournamentId) &&
+        (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 40)) &&
+        data.captainName is string && data.captainName.size() >= 2 && data.captainName.size() <= 80 &&
+        (!('managerName' in data) || (data.managerName is string && data.managerName.size() <= 80)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500)) &&
+        data.primaryColor is string && data.primaryColor.size() >= 4 && data.primaryColor.size() <= 16 &&
+        data.secondaryColor is string && data.secondaryColor.size() >= 4 && data.secondaryColor.size() <= 16 &&
+        data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 500 &&
+        data.wins is int && data.wins >= 0 && data.wins <= 500 &&
+        data.losses is int && data.losses >= 0 && data.losses <= 500 &&
+        data.ties is int && data.ties >= 0 && data.ties <= 500 &&
+        (!('noResults' in data) || (data.noResults is int && data.noResults >= 0 && data.noResults <= 500)) &&
+        data.points is int && data.points >= 0 && data.points <= 2000 &&
+        data.nrr is number &&
+        (!('runsFor' in data) || (data.runsFor is int && data.runsFor >= 0 && data.runsFor <= 200000)) &&
+        (!('ballsFacedAdjusted' in data) || (data.ballsFacedAdjusted is int && data.ballsFacedAdjusted >= 0 && data.ballsFacedAdjusted <= 100000)) &&
+        (!('runsAgainst' in data) || (data.runsAgainst is int && data.runsAgainst >= 0 && data.runsAgainst <= 200000)) &&
+        (!('ballsBowledAdjusted' in data) || (data.ballsBowledAdjusted is int && data.ballsBowledAdjusted >= 0 && data.ballsBowledAdjusted <= 100000)) &&
+        (!('highestScore' in data) || (data.highestScore is int && data.highestScore >= 0 && data.highestScore <= 2000)) &&
+        (!('formStreak' in data) || (data.formStreak is list && data.formStreak.size() <= 5 && (data.formStreak.size() == 0 || data.formStreak[0] in ['W', 'L', 'T', 'NR']))) &&
+        data.published is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll(['name', 'teamId', 'tournamentId', 'role', 'battingStyle', 'bowlingStyle', 'jerseyNumber', 'matches', 'runs', 'wickets', 'strikeRate', 'economy', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'name', 'teamId', 'tournamentId', 'role', 'battingStyle', 'bowlingStyle', 'photoUrl',
+          'jerseyNumber', 'matches', 'runs', 'ballsFaced', 'fours', 'sixes', 'highestScore',
+          'wickets', 'oversBalls', 'runsConceded', 'maidens', 'potmAwards', 'strikeRate', 'economy',
+          'published', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 80 &&
+        isValidId(data.teamId) &&
+        isValidId(data.tournamentId) &&
+        data.role in ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper'] &&
+        data.battingStyle in ['Right-hand bat', 'Left-hand bat'] &&
+        data.bowlingStyle is string && data.bowlingStyle.size() <= 60 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.jerseyNumber is int && data.jerseyNumber >= 0 && data.jerseyNumber <= 999 &&
+        data.matches is int && data.matches >= 0 && data.matches <= 1000 &&
+        data.runs is int && data.runs >= 0 && data.runs <= 50000 &&
+        (!('ballsFaced' in data) || (data.ballsFaced is int && data.ballsFaced >= 0 && data.ballsFaced <= 50000)) &&
+        (!('fours' in data) || (data.fours is int && data.fours >= 0 && data.fours <= 10000)) &&
+        (!('sixes' in data) || (data.sixes is int && data.sixes >= 0 && data.sixes <= 5000)) &&
+        (!('highestScore' in data) || (data.highestScore is int && data.highestScore >= 0 && data.highestScore <= 1000)) &&
+        data.wickets is int && data.wickets >= 0 && data.wickets <= 5000 &&
+        (!('oversBalls' in data) || (data.oversBalls is int && data.oversBalls >= 0 && data.oversBalls <= 50000)) &&
+        (!('runsConceded' in data) || (data.runsConceded is int && data.runsConceded >= 0 && data.runsConceded <= 50000)) &&
+        (!('maidens' in data) || (data.maidens is int && data.maidens >= 0 && data.maidens <= 5000)) &&
+        (!('potmAwards' in data) || (data.potmAwards is int && data.potmAwards >= 0 && data.potmAwards <= 500)) &&
+        data.strikeRate is number &&
+        data.economy is number &&
+        data.published is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMatch(data) {
+      return data.keys().hasAll(['matchNumber', 'tournamentId', 'teamAId', 'teamBId', 'venue', 'scheduledAt', 'overs', 'ballType', 'format', 'status', 'tossSummary', 'published', 'assignedScorerIds', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'matchNumber', 'tournamentId', 'teamAId', 'teamBId', 'venue', 'scheduledAt', 'overs',
+          'ballType', 'format', 'stageLabel', 'status', 'tossSummary', 'tossWinnerTeamId', 'tossDecision',
+          'teamAPlayingXI', 'teamBPlayingXI', 'battingOrderTeamA', 'battingOrderTeamB',
+          'published', 'assignedScorerIds', 'battingFirstTeamId',
+          'resultType', 'winnerTeamId', 'loserTeamId', 'resultSummary', 'playerOfMatch', 'potmPlayerId',
+          'innings1Summary', 'innings2Summary', 'playerPerformances', 'statsApplied',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.matchNumber is string && data.matchNumber.size() >= 2 && data.matchNumber.size() <= 80 &&
+        isValidId(data.tournamentId) &&
+        isValidId(data.teamAId) &&
+        isValidId(data.teamBId) &&
+        data.teamAId != data.teamBId &&
+        data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 140 &&
+        data.scheduledAt is string && data.scheduledAt.size() >= 2 && data.scheduledAt.size() <= 60 &&
+        data.overs is int && data.overs >= 1 && data.overs <= 50 &&
+        data.ballType in ['Tape Tennis', 'Hard Tennis', 'Leather Ball'] &&
+        data.format in ['T10', 'T12', 'T15', 'T20', 'Custom'] &&
+        (!('stageLabel' in data) || (data.stageLabel is string && data.stageLabel.size() <= 60)) &&
+        data.status in ['UPCOMING', 'LIVE', 'INNINGS_BREAK', 'COMPLETED'] &&
+        data.tossSummary is string && data.tossSummary.size() <= 160 &&
+        (!('tossWinnerTeamId' in data) || isValidId(data.tossWinnerTeamId)) &&
+        (!('tossDecision' in data) || data.tossDecision in ['BAT', 'BOWL']) &&
+        (!('teamAPlayingXI' in data) || (data.teamAPlayingXI is list && data.teamAPlayingXI.size() <= 15 && (data.teamAPlayingXI.size() == 0 || isValidId(data.teamAPlayingXI[0])))) &&
+        (!('teamBPlayingXI' in data) || (data.teamBPlayingXI is list && data.teamBPlayingXI.size() <= 15 && (data.teamBPlayingXI.size() == 0 || isValidId(data.teamBPlayingXI[0])))) &&
+        (!('battingOrderTeamA' in data) || (data.battingOrderTeamA is list && data.battingOrderTeamA.size() <= 15 && (data.battingOrderTeamA.size() == 0 || isValidId(data.battingOrderTeamA[0])))) &&
+        (!('battingOrderTeamB' in data) || (data.battingOrderTeamB is list && data.battingOrderTeamB.size() <= 15 && (data.battingOrderTeamB.size() == 0 || isValidId(data.battingOrderTeamB[0])))) &&
+        data.published is bool &&
+        data.assignedScorerIds is list && data.assignedScorerIds.size() <= 10 &&
+        (data.assignedScorerIds.size() == 0 || isValidId(data.assignedScorerIds[0])) &&
+        (!('battingFirstTeamId' in data) || isValidId(data.battingFirstTeamId)) &&
+        (!('resultType' in data) || data.resultType in ['WIN', 'TIE', 'NO_RESULT']) &&
+        (!('winnerTeamId' in data) || isValidId(data.winnerTeamId)) &&
+        (!('loserTeamId' in data) || isValidId(data.loserTeamId)) &&
+        (!('resultSummary' in data) || (data.resultSummary is string && data.resultSummary.size() <= 200)) &&
+        (!('playerOfMatch' in data) || (data.playerOfMatch is string && data.playerOfMatch.size() <= 120)) &&
+        (!('potmPlayerId' in data) || isValidId(data.potmPlayerId)) &&
+        (!('innings1Summary' in data) || isValidInningsSummary(data.innings1Summary)) &&
+        (!('innings2Summary' in data) || isValidInningsSummary(data.innings2Summary)) &&
+        (!('playerPerformances' in data) || (data.playerPerformances is list && data.playerPerformances.size() <= 30 && (data.playerPerformances.size() == 0 || isValidPlayerPerfItem(data.playerPerformances[0])))) &&
+        (!('statsApplied' in data) || data.statsApplied is bool) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['title', 'detail', 'category', 'actorUid', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'detail', 'category', 'actorUid', 'createdAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.detail is string && data.detail.size() >= 2 && data.detail.size() <= 300 &&
+        data.category in ['MATCH', 'TOURNAMENT', 'TEAM', 'PLAYER', 'AUTH'] &&
+        isValidId(data.actorUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidInnings(data) {
+      return data.keys().hasAll(['inningsNumber', 'battingTeamId', 'bowlingTeamId', 'runs', 'wickets', 'legalBalls', 'oversDisplay', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['inningsNumber', 'battingTeamId', 'bowlingTeamId', 'runs', 'wickets', 'legalBalls', 'oversDisplay', 'status', 'updatedAt']) &&
+        data.inningsNumber in [1, 2] &&
+        isValidId(data.battingTeamId) &&
+        isValidId(data.bowlingTeamId) &&
+        data.runs is int && data.runs >= 0 && data.runs <= 2000 &&
+        data.wickets is int && data.wickets >= 0 && data.wickets <= 10 &&
+        data.legalBalls is int && data.legalBalls >= 0 && data.legalBalls <= 600 &&
+        data.oversDisplay is string && data.oversDisplay.size() >= 1 && data.oversDisplay.size() <= 16 &&
+        data.status in ['IN_PROGRESS', 'COMPLETED'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDelivery(data, deliveryId) {
+      return data.keys().hasAll(['deliveryId', 'eventId', 'inningsNumber', 'overNumber', 'ballInOver', 'strikerName', 'nonStrikerName', 'bowlerName', 'runsBat', 'extraType', 'extraRuns', 'isLegalDelivery', 'isWicket', 'label', 'actorUid', 'createdAt']) &&
+        data.keys().hasOnly(['deliveryId', 'eventId', 'inningsNumber', 'overNumber', 'ballInOver', 'strikerName', 'nonStrikerName', 'bowlerName', 'runsBat', 'extraType', 'extraRuns', 'isLegalDelivery', 'isWicket', 'dismissalType', 'label', 'actorUid', 'createdAt']) &&
+        data.deliveryId == deliveryId &&
+        isValidId(data.eventId) &&
+        data.inningsNumber in [1, 2] &&
+        data.overNumber is int && data.overNumber >= 0 && data.overNumber <= 50 &&
+        data.ballInOver is int && data.ballInOver >= 0 && data.ballInOver <= 20 &&
+        data.strikerName is string && data.strikerName.size() >= 1 && data.strikerName.size() <= 80 &&
+        data.nonStrikerName is string && data.nonStrikerName.size() >= 1 && data.nonStrikerName.size() <= 80 &&
+        data.bowlerName is string && data.bowlerName.size() >= 1 && data.bowlerName.size() <= 80 &&
+        data.runsBat is int && data.runsBat >= 0 && data.runsBat <= 6 &&
+        data.extraType in ['NONE', 'WIDE', 'NO_BALL', 'BYE', 'LEG_BYE', 'PENALTY', 'DEAD_BALL'] &&
+        data.extraRuns is int && data.extraRuns >= 0 && data.extraRuns <= 10 &&
+        data.isLegalDelivery is bool &&
+        data.isWicket is bool &&
+        (!('dismissalType' in data) || (data.dismissalType is string && data.dismissalType.size() <= 40)) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 16 &&
+        isValidId(data.actorUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMatchEvent(data, eventId) {
+      return data.keys().hasAll(['eventId', 'type', 'actorUid', 'clientTimestamp', 'createdAt']) &&
+        data.keys().hasOnly(['eventId', 'type', 'actorUid', 'clientTimestamp', 'createdAt']) &&
+        data.eventId == eventId &&
+        data.type in ['BALL', 'UNDO', 'EDIT_BALL', 'EDIT_LAST_BALL', 'CHANGE_STRIKER', 'CHANGE_NON_STRIKER', 'SWAP_STRIKE', 'CHANGE_BOWLER', 'END_OVER', 'END_INNINGS', 'TOSS'] &&
+        isValidId(data.actorUid) &&
+        data.clientTimestamp is string && data.clientTimestamp.size() <= 64 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidScoreState(data, matchId) {
+      return data.keys().hasAll(['matchId', 'status', 'inningsNumber', 'runs', 'wickets', 'legalBalls', 'oversDisplay', 'currentRunRate', 'recentBalls', 'version', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'matchId', 'status', 'inningsNumber', 'oversPerInnings', 'battingTeamId', 'runs', 'wickets', 'legalBalls', 'oversDisplay',
+          'targetRuns', 'currentRunRate', 'requiredRunRate', 'partnershipRuns', 'partnershipBalls',
+          'strikerName', 'strikerRuns', 'strikerBalls', 'strikerFours', 'strikerSixes',
+          'nonStrikerName', 'nonStrikerRuns', 'nonStrikerBalls', 'nonStrikerFours', 'nonStrikerSixes',
+          'bowlerName', 'bowlerOvers', 'bowlerMaidens', 'bowlerRuns', 'bowlerWickets',
+          'recentBalls', 'lastAnimationEventId', 'lastAnimationType', 'version', 'updatedAt'
+        ]) &&
+        data.matchId == matchId &&
+        data.status in ['UPCOMING', 'LIVE', 'INNINGS_BREAK', 'COMPLETED'] &&
+        data.inningsNumber in [1, 2] &&
+        (!('oversPerInnings' in data) || (data.oversPerInnings is int && data.oversPerInnings >= 1 && data.oversPerInnings <= 50)) &&
+        (!('battingTeamId' in data) || isValidId(data.battingTeamId)) &&
+        data.runs is int && data.runs >= 0 && data.runs <= 2000 &&
+        data.wickets is int && data.wickets >= 0 && data.wickets <= 10 &&
+        data.legalBalls is int && data.legalBalls >= 0 && data.legalBalls <= 600 &&
+        data.oversDisplay is string && data.oversDisplay.size() >= 1 && data.oversDisplay.size() <= 16 &&
+        (!('targetRuns' in data) || (data.targetRuns is int && data.targetRuns >= 1 && data.targetRuns <= 2000)) &&
+        data.currentRunRate is number &&
+        (!('requiredRunRate' in data) || data.requiredRunRate is number) &&
+        (!('partnershipRuns' in data) || (data.partnershipRuns is int && data.partnershipRuns >= 0 && data.partnershipRuns <= 2000)) &&
+        (!('partnershipBalls' in data) || (data.partnershipBalls is int && data.partnershipBalls >= 0 && data.partnershipBalls <= 600)) &&
+        (!('strikerName' in data) || (data.strikerName is string && data.strikerName.size() <= 80)) &&
+        (!('strikerRuns' in data) || (data.strikerRuns is int && data.strikerRuns >= 0 && data.strikerRuns <= 1000)) &&
+        (!('strikerBalls' in data) || (data.strikerBalls is int && data.strikerBalls >= 0 && data.strikerBalls <= 600)) &&
+        (!('strikerFours' in data) || (data.strikerFours is int && data.strikerFours >= 0 && data.strikerFours <= 200)) &&
+        (!('strikerSixes' in data) || (data.strikerSixes is int && data.strikerSixes >= 0 && data.strikerSixes <= 200)) &&
+        (!('nonStrikerName' in data) || (data.nonStrikerName is string && data.nonStrikerName.size() <= 80)) &&
+        (!('nonStrikerRuns' in data) || (data.nonStrikerRuns is int && data.nonStrikerRuns >= 0 && data.nonStrikerRuns <= 1000)) &&
+        (!('nonStrikerBalls' in data) || (data.nonStrikerBalls is int && data.nonStrikerBalls >= 0 && data.nonStrikerBalls <= 600)) &&
+        (!('nonStrikerFours' in data) || (data.nonStrikerFours is int && data.nonStrikerFours >= 0 && data.nonStrikerFours <= 200)) &&
+        (!('nonStrikerSixes' in data) || (data.nonStrikerSixes is int && data.nonStrikerSixes >= 0 && data.nonStrikerSixes <= 200)) &&
+        (!('bowlerName' in data) || (data.bowlerName is string && data.bowlerName.size() <= 80)) &&
+        (!('bowlerOvers' in data) || (data.bowlerOvers is string && data.bowlerOvers.size() <= 16)) &&
+        (!('bowlerMaidens' in data) || (data.bowlerMaidens is int && data.bowlerMaidens >= 0 && data.bowlerMaidens <= 100)) &&
+        (!('bowlerRuns' in data) || (data.bowlerRuns is int && data.bowlerRuns >= 0 && data.bowlerRuns <= 500)) &&
+        (!('bowlerWickets' in data) || (data.bowlerWickets is int && data.bowlerWickets >= 0 && data.bowlerWickets <= 10)) &&
+        data.recentBalls is list && data.recentBalls.size() <= 12 &&
+        (data.recentBalls.size() == 0 || (data.recentBalls[0] is string && data.recentBalls[0].size() <= 12)) &&
+        (!('lastAnimationEventId' in data) || (data.lastAnimationEventId is string && data.lastAnimationEventId.size() <= 128)) &&
+        (!('lastAnimationType' in data) || (data.lastAnimationType is string && data.lastAnimationType.size() <= 32)) &&
+        data.version is int && data.version >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBroadcastSettings(data) {
+      return data.keys().hasAll(['layoutMode', 'activeOverlayGraphic', 'showSponsorBanner', 'updatedAt']) &&
+        data.keys().hasOnly(['layoutMode', 'activeOverlayGraphic', 'showSponsorBanner', 'manualAnimationEventId', 'manualAnimationType', 'updatedAt']) &&
+        data.layoutMode in ['16:9', 'LOWER_THIRD', '9:16'] &&
+        data.activeOverlayGraphic in ['NONE', 'MATCH_INTRO', 'TOSS', 'OVER_COMPLETE', 'INNINGS_BREAK', 'RESULT', 'POTM'] &&
+        data.showSponsorBanner is bool &&
+        (!('manualAnimationEventId' in data) || (data.manualAnimationEventId is string && data.manualAnimationEventId.size() <= 128)) &&
+        (!('manualAnimationType' in data) || data.manualAnimationType in ['FOUR', 'SIX', 'WICKET', 'OVER_COMPLETE']) &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users (Strict PII Isolation & Non-Escalation)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      // Users can bootstrap only as VIEWER unless they are the verified bootstrapped admin
+      allow create: if isValidId(uid) &&
+        isVerifiedUser() &&
+        isOwner(uid) &&
+        isValidUser(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().active == true &&
+        incoming().assignedMatchIds.size() == 0 &&
+        (incoming().role == 'VIEWER' || (isBootstrappedAdmin() && incoming().role == 'ADMIN'));
+
+      // Only ADMIN can change roles, active flags, or assignedMatchIds; owners can only update displayName
+      allow update: if isValidId(uid) &&
+        isVerifiedUser() &&
+        isValidUser(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // 2. Tournaments
+    match /tournaments/{tournamentId} {
+      allow get: if isValidId(tournamentId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isValidId(tournamentId) &&
+        isAdmin() &&
+        isValidTournament(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(tournamentId) &&
+        isAdmin() &&
+        isValidTournament(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'shortCode', 'district', 'venue', 'ballType', 'format', 'stageFormat',
+          'oversPerInnings', 'teamCount', 'matchesTotal', 'matchesCompleted',
+          'status', 'startDate', 'endDate', 'organizer', 'logoUrl', 'bannerUrl',
+          'winPoints', 'tiePoints', 'noResultPoints', 'championTeamId', 'playerOfTournament',
+          'published', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(tournamentId) && isAdmin();
+    }
+
+    // 3. Teams
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isValidId(teamId) &&
+        isAdmin() &&
+        isValidTeam(incoming()) &&
+        exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(teamId) &&
+        isAdmin() &&
+        isValidTeam(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'shortCode', 'district', 'tournamentId', 'groupName', 'captainName', 'managerName',
+          'logoUrl', 'primaryColor', 'secondaryColor', 'matchesPlayed',
+          'wins', 'losses', 'ties', 'noResults', 'points', 'nrr',
+          'runsFor', 'ballsFacedAdjusted', 'runsAgainst', 'ballsBowledAdjusted',
+          'highestScore', 'formStreak', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(teamId) && isAdmin();
+    }
+
+    // 4. Players
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isValidId(playerId) &&
+        isAdmin() &&
+        isValidPlayer(incoming()) &&
+        exists(/databases/$(database)/documents/teams/$(incoming().teamId)) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(playerId) &&
+        isAdmin() &&
+        isValidPlayer(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'teamId', 'tournamentId', 'role', 'battingStyle',
+          'bowlingStyle', 'photoUrl', 'jerseyNumber', 'matches', 'runs',
+          'ballsFaced', 'fours', 'sixes', 'highestScore',
+          'wickets', 'oversBalls', 'runsConceded', 'maidens', 'potmAwards',
+          'strikeRate', 'economy', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(playerId) && isAdmin();
+    }
+
+    // 5. Matches & Match Subcollections
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && (existing().published == true || isScorerForMatch(matchId));
+      allow list: if existing().published == true || isAdmin() || (isVerifiedUser() && request.auth.uid in existing().assignedScorerIds);
+
+      allow create: if isValidId(matchId) &&
+        isAdmin() &&
+        isValidMatch(incoming()) &&
+        exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)) &&
+        exists(/databases/$(database)/documents/teams/$(incoming().teamAId)) &&
+        exists(/databases/$(database)/documents/teams/$(incoming().teamBId)) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(matchId) &&
+        isScorerForMatch(matchId) &&
+        isValidMatch(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status != 'COMPLETED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'tossSummary', 'tossWinnerTeamId', 'tossDecision',
+              'teamAPlayingXI', 'teamBPlayingXI', 'battingOrderTeamA', 'battingOrderTeamB',
+              'battingFirstTeamId', 'resultType', 'winnerTeamId', 'loserTeamId',
+              'resultSummary', 'playerOfMatch', 'potmPlayerId',
+              'innings1Summary', 'innings2Summary', 'playerPerformances', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(matchId) && isAdmin();
+
+      // 5a. Innings subcollection
+      match /innings/{inningsId} {
+        allow get: if isValidId(matchId) && isValidId(inningsId) && (isPublishedMatch(matchId) || isScorerForMatch(matchId));
+        allow list: if isValidId(matchId) && (isPublishedMatch(matchId) || isScorerForMatch(matchId));
+        allow create, update: if isValidId(matchId) && isValidId(inningsId) &&
+          isScorerForMatch(matchId) &&
+          isValidInnings(incoming()) &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(matchId) && isValidId(inningsId) && isAdmin();
+      }
+
+      // 5b. Immutable Deliveries ledger
+      match /deliveries/{deliveryId} {
+        allow get: if isValidId(matchId) && isValidId(deliveryId) && (isPublishedMatch(matchId) || isScorerForMatch(matchId));
+        allow list: if isValidId(matchId) && (isPublishedMatch(matchId) || isScorerForMatch(matchId));
+        allow create: if isValidId(matchId) && isValidId(deliveryId) &&
+          isScorerForMatch(matchId) &&
+          isValidDelivery(incoming(), deliveryId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // 5c. Immutable Scoring Command Events (Idempotency Ledger)
+      match /events/{eventId} {
+        allow get: if isValidId(matchId) && isValidId(eventId) && isScorerForMatch(matchId);
+        allow list: if isValidId(matchId) && isScorerForMatch(matchId);
+        allow create: if isValidId(matchId) && isValidId(eventId) &&
+          isScorerForMatch(matchId) &&
+          isValidMatchEvent(incoming(), eventId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // 5d. Lightweight Real-Time Score State
+      match /score_state/{stateId} {
+        allow get: if isValidId(matchId) && isValidId(stateId) && (isPublishedMatch(matchId) || isScorerForMatch(matchId));
+        allow list: if isValidId(matchId) && (isPublishedMatch(matchId) || isScorerForMatch(matchId));
+        allow create, update: if isValidId(matchId) && stateId == 'current' &&
+          isScorerForMatch(matchId) &&
+          isValidScoreState(incoming(), matchId) &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(matchId) && isValidId(stateId) && isAdmin();
+      }
+
+      // 5e. OBS Broadcast Settings
+      match /broadcast_settings/{settingId} {
+        allow get: if isValidId(matchId) && isValidId(settingId) && (isPublishedMatch(matchId) || isScorerForMatch(matchId));
+        allow list: if isValidId(matchId) && (isPublishedMatch(matchId) || isScorerForMatch(matchId));
+        allow create, update: if isValidId(matchId) && settingId == 'default' &&
+          isScorerForMatch(matchId) &&
+          isValidBroadcastSettings(incoming()) &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(matchId) && isValidId(settingId) && isAdmin();
+      }
+    }
+
+    // 6. Immutable Activity Logs
+    match /activity_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isVerifiedUser() &&
+        (isAdmin() || (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'SCORER'
+        )) &&
+        isValidActivityLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

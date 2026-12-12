@@ -1,0 +1,334 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Authenticated VCL user profile with RBAC role and assigned match IDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["ADMIN", "SCORER", "VIEWER"] },
+        "assignedMatchIds": { "type": "array", "description": "Bounded list of up to 20 assigned match IDs" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "assignedMatchIds", "active", "createdAt", "updatedAt"]
+    },
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Local cricket tournament configuration and aggregate progress.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 4, "maxLength": 120 },
+        "shortCode": { "type": "string", "minLength": 2, "maxLength": 6, "pattern": "^[A-Z0-9]+$" },
+        "district": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "venue": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "ballType": { "type": "string", "enum": ["Tape Tennis", "Hard Tennis", "Leather Ball"] },
+        "format": { "type": "string", "enum": ["T10", "T12", "T15", "T20", "Custom"] },
+        "stageFormat": { "type": "string", "enum": ["League", "Knockout", "Group + Knockout"] },
+        "oversPerInnings": { "type": "integer" },
+        "teamCount": { "type": "integer" },
+        "matchesTotal": { "type": "integer" },
+        "matchesCompleted": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "UPCOMING", "COMPLETED"] },
+        "startDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "organizer": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "winPoints": { "type": "integer" },
+        "tiePoints": { "type": "integer" },
+        "noResultPoints": { "type": "integer" },
+        "championTeamId": { "type": "string", "maxLength": 128 },
+        "playerOfTournament": { "type": "string", "maxLength": 120 },
+        "published": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "shortCode", "district", "venue", "ballType", "format", "oversPerInnings", "teamCount", "matchesTotal", "matchesCompleted", "status", "startDate", "organizer", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Registered local club or squad participating in a tournament.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "shortCode": { "type": "string", "minLength": 2, "maxLength": 4, "pattern": "^[A-Z0-9]+$" },
+        "district": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupName": { "type": "string", "maxLength": 40 },
+        "captainName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "managerName": { "type": "string", "maxLength": 80 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "primaryColor": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "secondaryColor": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "matchesPlayed": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "ties": { "type": "integer" },
+        "noResults": { "type": "integer" },
+        "points": { "type": "integer" },
+        "nrr": { "type": "number" },
+        "runsFor": { "type": "integer" },
+        "ballsFacedAdjusted": { "type": "integer" },
+        "runsAgainst": { "type": "integer" },
+        "ballsBowledAdjusted": { "type": "integer" },
+        "highestScore": { "type": "integer" },
+        "formStreak": { "type": "array", "description": "Bounded list of up to 5 recent form codes (W, L, T, NR)" },
+        "published": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "shortCode", "district", "tournamentId", "captainName", "primaryColor", "secondaryColor", "matchesPlayed", "wins", "losses", "ties", "points", "nrr", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "Registered player belonging to a team with career statistics.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["Batter", "Bowler", "All-Rounder", "Wicketkeeper"] },
+        "battingStyle": { "type": "string", "enum": ["Right-hand bat", "Left-hand bat"] },
+        "bowlingStyle": { "type": "string", "maxLength": 60 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "jerseyNumber": { "type": "integer" },
+        "matches": { "type": "integer" },
+        "runs": { "type": "integer" },
+        "ballsFaced": { "type": "integer" },
+        "fours": { "type": "integer" },
+        "sixes": { "type": "integer" },
+        "highestScore": { "type": "integer" },
+        "wickets": { "type": "integer" },
+        "oversBalls": { "type": "integer" },
+        "runsConceded": { "type": "integer" },
+        "maidens": { "type": "integer" },
+        "potmAwards": { "type": "integer" },
+        "strikeRate": { "type": "number" },
+        "economy": { "type": "number" },
+        "published": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "teamId", "tournamentId", "role", "battingStyle", "bowlingStyle", "jerseyNumber", "matches", "runs", "wickets", "strikeRate", "economy", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Scheduled or live match metadata with denormalized team info and scorer assignments.",
+      "type": "object",
+      "properties": {
+        "matchNumber": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamAId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamBId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "venue": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "scheduledAt": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "overs": { "type": "integer" },
+        "ballType": { "type": "string", "enum": ["Tape Tennis", "Hard Tennis", "Leather Ball"] },
+        "format": { "type": "string", "enum": ["T10", "T12", "T15", "T20", "Custom"] },
+        "stageLabel": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["UPCOMING", "LIVE", "INNINGS_BREAK", "COMPLETED"] },
+        "tossSummary": { "type": "string", "maxLength": 160 },
+        "tossWinnerTeamId": { "type": "string", "maxLength": 128 },
+        "tossDecision": { "type": "string", "enum": ["BAT", "BOWL"] },
+        "teamAPlayingXI": { "type": "array" },
+        "teamBPlayingXI": { "type": "array" },
+        "battingOrderTeamA": { "type": "array" },
+        "battingOrderTeamB": { "type": "array" },
+        "published": { "type": "boolean" },
+        "assignedScorerIds": { "type": "array" },
+        "battingFirstTeamId": { "type": "string", "maxLength": 128 },
+        "resultType": { "type": "string", "enum": ["WIN", "TIE", "NO_RESULT"] },
+        "winnerTeamId": { "type": "string", "maxLength": 128 },
+        "loserTeamId": { "type": "string", "maxLength": 128 },
+        "resultSummary": { "type": "string", "maxLength": 200 },
+        "playerOfMatch": { "type": "string", "maxLength": 120 },
+        "potmPlayerId": { "type": "string", "maxLength": 128 },
+        "innings1Summary": { "type": "object", "description": "Aggregated 1st innings NRR summary" },
+        "innings2Summary": { "type": "object", "description": "Aggregated 2nd innings NRR summary" },
+        "playerPerformances": { "type": "array", "description": "Bounded list of up to 30 player performance records" },
+        "statsApplied": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchNumber", "tournamentId", "teamAId", "teamBId", "venue", "scheduledAt", "overs", "ballType", "format", "status", "tossSummary", "published", "assignedScorerIds", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "Activity Log",
+      "description": "Immutable administrative and scoring audit log entry.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "detail": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "category": { "type": "string", "enum": ["MATCH", "TOURNAMENT", "TEAM", "PLAYER", "AUTH"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "detail", "category", "actorUid", "createdAt"]
+    },
+    "Innings": {
+      "title": "Match Innings",
+      "description": "Aggregated innings totals and bounded player scorecard summaries.",
+      "type": "object",
+      "properties": {
+        "inningsNumber": { "type": "integer" },
+        "battingTeamId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bowlingTeamId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "runs": { "type": "integer" },
+        "wickets": { "type": "integer" },
+        "legalBalls": { "type": "integer" },
+        "oversDisplay": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["IN_PROGRESS", "COMPLETED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inningsNumber", "battingTeamId", "bowlingTeamId", "runs", "wickets", "legalBalls", "oversDisplay", "status", "updatedAt"]
+    },
+    "Delivery": {
+      "title": "Delivery",
+      "description": "Immutable ball-by-ball delivery ledger record.",
+      "type": "object",
+      "properties": {
+        "deliveryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inningsNumber": { "type": "integer" },
+        "overNumber": { "type": "integer" },
+        "ballInOver": { "type": "integer" },
+        "strikerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nonStrikerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bowlerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "runsBat": { "type": "integer" },
+        "extraType": { "type": "string", "enum": ["NONE", "WIDE", "NO_BALL", "BYE", "LEG_BYE", "PENALTY", "DEAD_BALL"] },
+        "extraRuns": { "type": "integer" },
+        "isLegalDelivery": { "type": "boolean" },
+        "isWicket": { "type": "boolean" },
+        "dismissalType": { "type": "string", "maxLength": 40 },
+        "label": { "type": "string", "maxLength": 16 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deliveryId", "eventId", "inningsNumber", "overNumber", "ballInOver", "strikerName", "nonStrikerName", "bowlerName", "runsBat", "extraType", "extraRuns", "isLegalDelivery", "isWicket", "label", "actorUid", "createdAt"]
+    },
+    "MatchEvent": {
+      "title": "Match Scoring Event",
+      "description": "Immutable idempotent scoring command event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["BALL", "UNDO", "EDIT_BALL", "EDIT_LAST_BALL", "CHANGE_STRIKER", "CHANGE_NON_STRIKER", "SWAP_STRIKE", "CHANGE_BOWLER", "END_OVER", "END_INNINGS", "TOSS"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientTimestamp": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "type", "actorUid", "clientTimestamp", "createdAt"]
+    },
+    "ScoreState": {
+      "title": "Score State",
+      "description": "Lightweight real-time scoreboard state read by OBS overlays and public live view.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["UPCOMING", "LIVE", "INNINGS_BREAK", "COMPLETED"] },
+        "inningsNumber": { "type": "integer" },
+        "oversPerInnings": { "type": "integer" },
+        "battingTeamId": { "type": "string", "maxLength": 128 },
+        "runs": { "type": "integer" },
+        "wickets": { "type": "integer" },
+        "legalBalls": { "type": "integer" },
+        "oversDisplay": { "type": "string", "maxLength": 16 },
+        "targetRuns": { "type": "integer" },
+        "currentRunRate": { "type": "number" },
+        "requiredRunRate": { "type": "number" },
+        "partnershipRuns": { "type": "integer" },
+        "partnershipBalls": { "type": "integer" },
+        "strikerName": { "type": "string", "maxLength": 80 },
+        "strikerRuns": { "type": "integer" },
+        "strikerBalls": { "type": "integer" },
+        "strikerFours": { "type": "integer" },
+        "strikerSixes": { "type": "integer" },
+        "nonStrikerName": { "type": "string", "maxLength": 80 },
+        "nonStrikerRuns": { "type": "integer" },
+        "nonStrikerBalls": { "type": "integer" },
+        "nonStrikerFours": { "type": "integer" },
+        "nonStrikerSixes": { "type": "integer" },
+        "bowlerName": { "type": "string", "maxLength": 80 },
+        "bowlerOvers": { "type": "string", "maxLength": 16 },
+        "bowlerMaidens": { "type": "integer" },
+        "bowlerRuns": { "type": "integer" },
+        "bowlerWickets": { "type": "integer" },
+        "recentBalls": { "type": "array" },
+        "lastAnimationEventId": { "type": "string", "maxLength": 128 },
+        "lastAnimationType": { "type": "string", "maxLength": 32 },
+        "version": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "status", "inningsNumber", "runs", "wickets", "legalBalls", "oversDisplay", "currentRunRate", "recentBalls", "version", "updatedAt"]
+    },
+    "BroadcastSettings": {
+      "title": "Broadcast Settings",
+      "description": "OBS overlay layout and graphic trigger configuration per match.",
+      "type": "object",
+      "properties": {
+        "layoutMode": { "type": "string", "enum": ["16:9", "LOWER_THIRD", "9:16"] },
+        "activeOverlayGraphic": { "type": "string", "enum": ["NONE", "MATCH_INTRO", "TOSS", "OVER_COMPLETE", "INNINGS_BREAK", "RESULT", "POTM"] },
+        "showSponsorBanner": { "type": "boolean" },
+        "manualAnimationEventId": { "type": "string", "maxLength": 128 },
+        "manualAnimationType": { "type": "string", "enum": ["FOUR", "SIX", "WICKET", "OVER_COMPLETE"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["layoutMode", "activeOverlayGraphic", "showSponsorBanner", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles and RBAC role assignments."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/Tournament" },
+      "description": "Regional cricket tournaments."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Registered local cricket teams."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/Player" },
+      "description": "Players registered to teams."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Match schedules, formats, toss, and scorer assignments."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Audit log for administrative and scoring actions."
+    },
+    "/matches/{matchId}/innings/{inningsId}": {
+      "schema": { "$ref": "#/entities/Innings" },
+      "description": "Innings totals and summaries per match."
+    },
+    "/matches/{matchId}/deliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/Delivery" },
+      "description": "Immutable ball-by-ball deliveries."
+    },
+    "/matches/{matchId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/MatchEvent" },
+      "description": "Immutable idempotent scoring commands."
+    },
+    "/matches/{matchId}/score_state/{stateId}": {
+      "schema": { "$ref": "#/entities/ScoreState" },
+      "description": "Lightweight real-time scoreboard state (document ID: current)."
+    },
+    "/matches/{matchId}/broadcast_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/BroadcastSettings" },
+      "description": "OBS overlay display settings (document ID: default)."
+    }
+  }
+}

@@ -1,0 +1,73 @@
+# Google Cloud Build CI/CD pipeline for Village Cricket Live (VCL)
+# Safety: _ALLOW_PUBLIC_DEPLOY defaults to "false" so pushes verify and build
+# the container image without deploying publicly until explicitly approved.
+
+substitutions:
+  _REGION: asia-south1
+  _AR_REPO: vcl-containers
+  _SERVICE_NAME: village-cricket-live
+  _FIREBASE_PROJECT_ID: cricket-5a418
+  _INITIAL_ADMIN_EMAIL: mahrahi774@gmail.com
+  _ENFORCE_APP_CHECK: 'true'
+  _ALLOW_PUBLIC_DEPLOY: 'false'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+steps:
+  - name: node:22-alpine
+    id: install-and-verify
+    entrypoint: sh
+    args:
+      - -ceu
+      - |
+        npm ci
+        npm run lint
+        npm test
+        npx eslint firestore.rules
+        npm run build
+
+  - name: gcr.io/cloud-builders/docker
+    id: build-image
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA}
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:latest
+      - .
+
+  - name: gcr.io/cloud-builders/docker
+    id: push-image
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    id: deploy-cloud-run-if-approved
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        if [ "${_ALLOW_PUBLIC_DEPLOY}" != "true" ]; then
+          echo "Skipping Cloud Run deployment because _ALLOW_PUBLIC_DEPLOY is '${_ALLOW_PUBLIC_DEPLOY}'."
+          echo "Image ready: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA}"
+          exit 0
+        fi
+        gcloud run deploy "${_SERVICE_NAME}" \
+          --image "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA}" \
+          --platform managed \
+          --region "${_REGION}" \
+          --port 8080 \
+          --min-instances 0 \
+          --max-instances 5 \
+          --memory 512Mi \
+          --cpu 1 \
+          --timeout 60 \
+          --set-env-vars "NODE_ENV=production,FIREBASE_PROJECT_ID=${_FIREBASE_PROJECT_ID},INITIAL_ADMIN_EMAIL=${_INITIAL_ADMIN_EMAIL},ENFORCE_APP_CHECK=${_ENFORCE_APP_CHECK},RATE_LIMIT_PUBLIC_MAX=120,RATE_LIMIT_AUTH_MAX=30,RATE_LIMIT_WRITE_MAX=90" \
+          --allow-unauthenticated
+
+images:
+  - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA}'
+  - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE_NAME}:latest'

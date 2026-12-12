@@ -1,0 +1,6 @@
+{
+  "name": "Village Cricket Live",
+  "description": "Live cricket scoring and OBS broadcasting platform for local tournaments in Bangladesh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

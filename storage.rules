@@ -1,0 +1,59 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFileName(fileName) {
+      return fileName is string && fileName.size() >= 1 && fileName.size() <= 160 && fileName.matches('^[a-zA-Z0-9_.\\-]+$');
+    }
+
+    function isVerifiedAdminOrSignedInUploader() {
+      return request.auth != null &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isValidImageUpload() {
+      return request.resource != null &&
+        request.resource.size <= 2 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(png|jpeg|jpg|webp)');
+    }
+
+    match /tournament-logos/{tournamentId}/{fileName} {
+      allow read: if true;
+      allow write: if isValidId(tournamentId) &&
+        isValidFileName(fileName) &&
+        isVerifiedAdminOrSignedInUploader() &&
+        isValidImageUpload();
+    }
+
+    match /tournament-banners/{tournamentId}/{fileName} {
+      allow read: if true;
+      allow write: if isValidId(tournamentId) &&
+        isValidFileName(fileName) &&
+        isVerifiedAdminOrSignedInUploader() &&
+        isValidImageUpload();
+    }
+
+    match /team-logos/{teamId}/{fileName} {
+      allow read: if true;
+      allow write: if isValidId(teamId) &&
+        isValidFileName(fileName) &&
+        isVerifiedAdminOrSignedInUploader() &&
+        isValidImageUpload();
+    }
+
+    match /player-photos/{playerId}/{fileName} {
+      allow read: if true;
+      allow write: if isValidId(playerId) &&
+        isValidFileName(fileName) &&
+        isVerifiedAdminOrSignedInUploader() &&
+        isValidImageUpload();
+    }
+  }
+}

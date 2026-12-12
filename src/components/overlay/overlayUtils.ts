@@ -1,0 +1,266 @@
+import { Match, Player, Team, Tournament } from '../../types/vcl';
+import {
+  BroadcastSettingsDoc,
+  InningsDoc,
+  LiveScoreStateDoc,
+  OverlayManualAnimationType,
+} from '../../utils/firestoreService';
+
+export interface OverlayRenderData {
+  match: Match;
+  tournament?: Tournament;
+  teamA?: Team;
+  teamB?: Team;
+  battingTeam?: Team;
+  bowlingTeam?: Team;
+  teams: Team[];
+  players: Player[];
+  scoreState: LiveScoreStateDoc;
+  inningsDocs: InningsDoc[];
+  settings: BroadcastSettingsDoc;
+}
+
+export interface DisplayBatterStats {
+  name: string;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  strikeRate: string;
+  onStrike: boolean;
+}
+
+export interface DisplayBowlerStats {
+  name: string;
+  overs: string;
+  maidens: number;
+  runsConceded: number;
+  wickets: number;
+  economy: string;
+}
+
+export interface ChaseSummary {
+  totalOvers: number;
+  target?: number;
+  runsNeeded?: number;
+  ballsRemaining: number;
+}
+
+export function computeRemainingRunsAndBalls(
+  scoreState: Pick<LiveScoreStateDoc, 'oversPerInnings' | 'legalBalls' | 'targetRuns' | 'runs'>,
+  match: Pick<Match, 'overs'>
+): ChaseSummary {
+  const totalOvers = scoreState.oversPerInnings ?? match.overs;
+  const maxBalls = Math.max(0, totalOvers * 6);
+  const ballsRemaining = Math.max(0, maxBalls - Math.max(0, scoreState.legalBalls));
+  const target = scoreState.targetRuns;
+  const runsNeeded = target !== undefined ? Math.max(0, target - scoreState.runs) : undefined;
+  return {
+    totalOvers,
+    target,
+    runsNeeded,
+    ballsRemaining,
+  };
+}
+
+export function extractDisplayBatters(
+  scoreState: LiveScoreStateDoc,
+  match: Match
+): { striker: DisplayBatterStats; nonStriker?: DisplayBatterStats } {
+  if (scoreState.strikerName) {
+    const sRuns = scoreState.strikerRuns ?? 0;
+    const sBalls = scoreState.strikerBalls ?? 0;
+    const striker: DisplayBatterStats = {
+      name: scoreState.strikerName,
+      runs: sRuns,
+      balls: sBalls,
+      fours: scoreState.strikerFours ?? 0,
+      sixes: scoreState.strikerSixes ?? 0,
+      strikeRate: sBalls > 0 ? ((sRuns / sBalls) * 100).toFixed(1) : '0.0',
+      onStrike: true,
+    };
+    const nsRuns = scoreState.nonStrikerRuns ?? 0;
+    const nsBalls = scoreState.nonStrikerBalls ?? 0;
+    const nonStriker: DisplayBatterStats | undefined = scoreState.nonStrikerName
+      ? {
+          name: scoreState.nonStrikerName,
+          runs: nsRuns,
+          balls: nsBalls,
+          fours: scoreState.nonStrikerFours ?? 0,
+          sixes: scoreState.nonStrikerSixes ?? 0,
+          strikeRate: nsBalls > 0 ? ((nsRuns / nsBalls) * 100).toFixed(1) : '0.0',
+          onStrike: false,
+        }
+      : undefined;
+    return { striker, nonStriker };
+  }
+
+  const sampleBatters = match.batters ?? [];
+  const sampleStriker = sampleBatters.find((b) => b.onStrike) ?? sampleBatters[0];
+  const sampleNonStriker = sampleBatters.find((b) => b !== sampleStriker);
+
+  const striker: DisplayBatterStats = sampleStriker
+    ? {
+        name: sampleStriker.name,
+        runs: sampleStriker.runs,
+        balls: sampleStriker.balls,
+        fours: sampleStriker.fours,
+        sixes: sampleStriker.sixes,
+        strikeRate:
+          sampleStriker.balls > 0
+            ? ((sampleStriker.runs / sampleStriker.balls) * 100).toFixed(1)
+            : '0.0',
+        onStrike: true,
+      }
+    : {
+        name: 'Opening Batter',
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        strikeRate: '0.0',
+        onStrike: true,
+      };
+
+  const nonStriker: DisplayBatterStats | undefined = sampleNonStriker
+    ? {
+        name: sampleNonStriker.name,
+        runs: sampleNonStriker.runs,
+        balls: sampleNonStriker.balls,
+        fours: sampleNonStriker.fours,
+        sixes: sampleNonStriker.sixes,
+        strikeRate:
+          sampleNonStriker.balls > 0
+            ? ((sampleNonStriker.runs / sampleNonStriker.balls) * 100).toFixed(1)
+            : '0.0',
+        onStrike: false,
+      }
+    : undefined;
+
+  return { striker, nonStriker };
+}
+
+function parseOversToBalls(oversDisplay: string): number {
+  const [wholeRaw, ballsRaw] = oversDisplay.split('.');
+  const whole = Number(wholeRaw) || 0;
+  const part = Number(ballsRaw) || 0;
+  return whole * 6 + part;
+}
+
+export function extractDisplayBowler(
+  scoreState: LiveScoreStateDoc,
+  match: Match
+): DisplayBowlerStats {
+  if (scoreState.bowlerName) {
+    const overs = scoreState.bowlerOvers ?? '0.0';
+    const runsConceded = scoreState.bowlerRuns ?? 0;
+    const balls = parseOversToBalls(overs);
+    const economy = balls > 0 ? ((runsConceded * 6) / balls).toFixed(2) : '0.00';
+    return {
+      name: scoreState.bowlerName,
+      overs,
+      maidens: scoreState.bowlerMaidens ?? 0,
+      runsConceded,
+      wickets: scoreState.bowlerWickets ?? 0,
+      economy,
+    };
+  }
+
+  if (match.bowler) {
+    return {
+      name: match.bowler.name,
+      overs: match.bowler.overs,
+      maidens: match.bowler.maidens,
+      runsConceded: match.bowler.runsConceded,
+      wickets: match.bowler.wickets,
+      economy: match.bowler.economy.toFixed(2),
+    };
+  }
+
+  return {
+    name: 'Opening Bowler',
+    overs: '0.0',
+    maidens: 0,
+    runsConceded: 0,
+    wickets: 0,
+    economy: '0.00',
+  };
+}
+
+export function getBallBadgeTone(ball: string): string {
+  if (ball.includes('W') && !ball.includes('Wd')) {
+    return 'bg-red-600/90 border-red-300 text-white';
+  }
+  if (ball === '6') {
+    return 'bg-[#FF8A24] border-[#FFB26B] text-[#071426]';
+  }
+  if (ball === '4') {
+    return 'bg-[#00D9FF] border-[#7CEBFF] text-[#071426]';
+  }
+  if (ball.includes('Wd') || ball.includes('Nb')) {
+    return 'bg-amber-400/20 border-amber-300/60 text-amber-200';
+  }
+  return 'bg-[#0A1A30] border-white/20 text-slate-100';
+}
+
+const SEEN_ANIM_PREFIX = 'vcl_seen_obs_anims_';
+
+export function mergeSeenAnimationIds(
+  existing: ReadonlyArray<string>,
+  nextId: string,
+  limit = 30
+): string[] {
+  if (!nextId) return [...existing];
+  const filtered = existing.filter((id) => id !== nextId);
+  const updated = [...filtered, nextId];
+  return updated.length > limit ? updated.slice(updated.length - limit) : updated;
+}
+
+export function shouldTriggerOverlayAnimation(
+  eventId: string | undefined,
+  seenIds: ReadonlyArray<string>,
+  isInitialHydration: boolean
+): boolean {
+  if (!eventId || isInitialHydration) return false;
+  return !seenIds.includes(eventId);
+}
+
+export function loadSeenAnimationIds(matchId: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(`${SEEN_ANIM_PREFIX}${matchId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSeenAnimationIds(matchId: string, ids: ReadonlyArray<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${SEEN_ANIM_PREFIX}${matchId}`, JSON.stringify(ids.slice(-30)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export interface OverlayAnimationEvent {
+  eventId: string;
+  type: OverlayManualAnimationType;
+}
+
+export function normalizeAnimationType(
+  rawType?: string
+): OverlayManualAnimationType | undefined {
+  if (
+    rawType === 'FOUR' ||
+    rawType === 'SIX' ||
+    rawType === 'WICKET' ||
+    rawType === 'OVER_COMPLETE'
+  ) {
+    return rawType;
+  }
+  return undefined;
+}
