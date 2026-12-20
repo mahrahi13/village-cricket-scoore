@@ -47,6 +47,7 @@ import {
   BroadcastSettingsDoc,
   LiveScoreStateDoc,
   MatchCompletionDetailsPayload,
+  commitScoringEventTransaction,
   matchExistsInFirestore,
   publishDeliveryDoc,
   publishInningsDoc,
@@ -70,6 +71,7 @@ import {
   retrySingleFailedEvent,
   summarizeQueueItems,
 } from '../utils/offlineQueue';
+import { evaluatePreMatchReadiness } from '../utils/managementHelpers';
 import { LanguageSwitcher, useLanguage } from '../utils/LanguageContext';
 import { BroadcastControlPanel } from './BroadcastControlPanel';
 import { TeamCrest } from './VclLogo';
@@ -481,6 +483,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
         layoutMode: '16:9',
         activeOverlayGraphic: 'NONE',
         showSponsorBanner: true,
+        overlayTheme: 'vcl-pro',
       }
     );
   });
@@ -592,100 +595,168 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
         const deliveryByEventId = new Map(activeState.deliveries.map((d) => [d.eventId, d]));
         const idToken = await auth.currentUser.getIdToken();
         const appCheckHeaders = await getAppCheckHeaders();
+
+        // Publish live scoreboard state, innings summary, and latest delivery independently
+        // so one failing write never blocks the others or stalls OBS overlay updates.
+        let livePublishErr: unknown = null;
+        try {
+          await publishLiveScoreState(
+            match.id,
+            scoreStateDoc,
+            options?.finalizedResultSummary ?? finalizedResult
+          );
+        } catch (err) {
+          livePublishErr = err;
+        }
+
+        try {
+          const inningsDocId =
+            activeState.superOverRound > 0
+              ? `so-${activeState.superOverRound}-${activeState.inningsNumber}`
+              : String(activeState.inningsNumber);
+          await publishInningsDoc(
+            match.id,
+            {
+              inningsNumber: activeState.inningsNumber,
+              battingTeamId: activeState.battingTeamId,
+              bowlingTeamId: activeState.bowlingTeamId,
+              runs: activeState.runs,
+              wickets: activeState.wickets,
+              legalBalls: activeState.legalBalls,
+              oversDisplay: activeState.oversDisplay,
+              status: activeState.inningsCompleted ? 'COMPLETED' : 'IN_PROGRESS',
+            },
+            inningsDocId
+          );
+        } catch (err) {
+          if (!livePublishErr) livePublishErr = err;
+        }
+
+        try {
+          const latestDelivery = activeState.deliveries[activeState.deliveries.length - 1];
+          if (latestDelivery) {
+            await publishDeliveryDoc(match.id, {
+              deliveryId: latestDelivery.deliveryId,
+              eventId: latestDelivery.eventId,
+              inningsNumber: latestDelivery.inningsNumber,
+              overNumber: latestDelivery.overNumber,
+              ballInOver: latestDelivery.ballInOver,
+              strikerName: latestDelivery.strikerName,
+              nonStrikerName: latestDelivery.nonStrikerName,
+              bowlerName: latestDelivery.bowlerName,
+              runsBat: latestDelivery.runsBat,
+              extraType: latestDelivery.extraType,
+              extraRuns: latestDelivery.extraRuns,
+              isLegalDelivery: latestDelivery.isLegalDelivery,
+              isWicket: latestDelivery.isWicket,
+              dismissalType: latestDelivery.dismissalType,
+              label: latestDelivery.label,
+            });
+          }
+        } catch (err) {
+          if (!livePublishErr) livePublishErr = err;
+        }
+
+        if (livePublishErr) {
+          setSyncBanner(
+            livePublishErr instanceof Error
+              ? livePublishErr.message
+              : 'Live score publish failed. Check Firestore permissions.'
+          );
+        }
+
         const result = await flushMatchQueueSequentially(match.id, async (queuedItem) => {
           const matchedDelivery = deliveryByEventId.get(queuedItem.eventId);
-          const payloadBody = matchedDelivery
+          const deliveryPayload = matchedDelivery
             ? {
-                ...queuedItem.command,
-                delivery: {
-                  deliveryId: matchedDelivery.deliveryId,
-                  eventId: matchedDelivery.eventId,
-                  inningsNumber: matchedDelivery.inningsNumber,
-                  overNumber: matchedDelivery.overNumber,
-                  ballInOver: matchedDelivery.ballInOver,
-                  strikerName: matchedDelivery.strikerName,
-                  nonStrikerName: matchedDelivery.nonStrikerName,
-                  bowlerName: matchedDelivery.bowlerName,
-                  runsBat: matchedDelivery.runsBat,
-                  extraType: matchedDelivery.extraType,
-                  extraRuns: matchedDelivery.extraRuns,
-                  isLegalDelivery: matchedDelivery.isLegalDelivery,
-                  isWicket: matchedDelivery.isWicket,
-                  ...(matchedDelivery.dismissalType
-                    ? { dismissalType: matchedDelivery.dismissalType }
-                    : {}),
-                  label: matchedDelivery.label,
-                },
+                deliveryId: matchedDelivery.deliveryId,
+                eventId: matchedDelivery.eventId,
+                inningsNumber: matchedDelivery.inningsNumber,
+                overNumber: matchedDelivery.overNumber,
+                ballInOver: matchedDelivery.ballInOver,
+                strikerName: matchedDelivery.strikerName,
+                nonStrikerName: matchedDelivery.nonStrikerName,
+                bowlerName: matchedDelivery.bowlerName,
+                runsBat: matchedDelivery.runsBat,
+                extraType: matchedDelivery.extraType,
+                extraRuns: matchedDelivery.extraRuns,
+                isLegalDelivery: matchedDelivery.isLegalDelivery,
+                isWicket: matchedDelivery.isWicket,
+                ...(matchedDelivery.dismissalType
+                  ? { dismissalType: matchedDelivery.dismissalType }
+                  : {}),
+                label: matchedDelivery.label,
               }
+            : undefined;
+          const payloadBody = deliveryPayload
+            ? { ...queuedItem.command, delivery: deliveryPayload }
             : queuedItem.command;
 
-          const res = await fetch(`/api/matches/${encodeURIComponent(match.id)}/score-events`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${idToken}`,
-              ...appCheckHeaders,
-            },
-            body: JSON.stringify(payloadBody),
-          });
+          let serverRes: Response | null = null;
+          try {
+            serverRes = await fetch(`/api/matches/${encodeURIComponent(match.id)}/score-events`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+                ...appCheckHeaders,
+              },
+              body: JSON.stringify(payloadBody),
+            });
+          } catch {
+            serverRes = null;
+          }
 
-          if (!res.ok) {
-            const payload = await res.json().catch(() => ({}));
-            const isRetryable = res.status >= 500 || res.status === 408 || res.status === 429;
+          if (serverRes?.ok) {
+            const ackJson = await serverRes.json().catch(() => ({}));
+            return { ok: true, deduplicated: Boolean(ackJson.deduplicated) };
+          }
+
+          const payload = serverRes ? await serverRes.json().catch(() => ({})) : {};
+          const errMsg = String(payload.error || '');
+          const isRestFallbackEligible =
+            !serverRes ||
+            serverRes.status === 404 ||
+            serverRes.status >= 500 ||
+            payload.restError === true ||
+            errMsg.includes('start a scoring transaction') ||
+            errMsg.includes('Firestore rejected scoring event');
+
+          if (isRestFallbackEligible) {
+            try {
+              const txRes = await commitScoringEventTransaction(
+                match.id,
+                queuedItem.command,
+                deliveryPayload
+              );
+              return { ok: true, deduplicated: txRes.deduplicated };
+            } catch (txErr) {
+              return {
+                ok: false,
+                retryable: false,
+                error:
+                  txErr instanceof Error
+                    ? txErr.message
+                    : errMsg || 'Firestore transaction rejected event.',
+              };
+            }
+          }
+
+          if (!serverRes) {
             return {
               ok: false,
-              retryable: isRetryable,
-              error: payload.error || `HTTP ${res.status} rejected event`,
+              retryable: true,
+              error: errMsg || 'Network error while verifying event.',
             };
           }
-          const ackJson = await res.json().catch(() => ({}));
-          return { ok: true, deduplicated: Boolean(ackJson.deduplicated) };
+          const isRetryable =
+            serverRes.status === 408 || serverRes.status === 429 || serverRes.status >= 500;
+          return {
+            ok: false,
+            retryable: isRetryable,
+            error: errMsg || `HTTP ${serverRes.status} rejected event`,
+          };
         });
-
-        await publishLiveScoreState(
-          match.id,
-          scoreStateDoc,
-          options?.finalizedResultSummary ?? finalizedResult
-        );
-        const inningsDocId =
-          activeState.superOverRound > 0
-            ? `so-${activeState.superOverRound}-${activeState.inningsNumber}`
-            : String(activeState.inningsNumber);
-        await publishInningsDoc(
-          match.id,
-          {
-            inningsNumber: activeState.inningsNumber,
-            battingTeamId: activeState.battingTeamId,
-            bowlingTeamId: activeState.bowlingTeamId,
-            runs: activeState.runs,
-            wickets: activeState.wickets,
-            legalBalls: activeState.legalBalls,
-            oversDisplay: activeState.oversDisplay,
-            status: activeState.inningsCompleted ? 'COMPLETED' : 'IN_PROGRESS',
-          },
-          inningsDocId
-        );
-
-        const latestDelivery = activeState.deliveries[activeState.deliveries.length - 1];
-        if (latestDelivery) {
-          await publishDeliveryDoc(match.id, {
-            deliveryId: latestDelivery.deliveryId,
-            eventId: latestDelivery.eventId,
-            inningsNumber: latestDelivery.inningsNumber,
-            overNumber: latestDelivery.overNumber,
-            ballInOver: latestDelivery.ballInOver,
-            strikerName: latestDelivery.strikerName,
-            nonStrikerName: latestDelivery.nonStrikerName,
-            bowlerName: latestDelivery.bowlerName,
-            runsBat: latestDelivery.runsBat,
-            extraType: latestDelivery.extraType,
-            extraRuns: latestDelivery.extraRuns,
-            isLegalDelivery: latestDelivery.isLegalDelivery,
-            isWicket: latestDelivery.isWicket,
-            dismissalType: latestDelivery.dismissalType,
-            label: latestDelivery.label,
-          });
-        }
 
         if (result.failedCount > 0) {
           setSyncBanner(`${result.failedCount} event(s) failed verification. Review Queue tab to retry.`);
@@ -766,6 +837,22 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
     }
 
     await syncNow(nextState);
+
+    // Auto-show Innings Break broadcast card when 1st innings ends
+    if (nextState.inningsCompleted && nextState.inningsNumber === 1) {
+      void handleBroadcastUpdate({ activeOverlayGraphic: 'INNINGS_BREAK' });
+    } else if (cmd.type === 'BALL' && cmd.isWicket && cmd.nextBatterName && !nextState.inningsCompleted) {
+      // Show WICKET first, then automatically display New Batter summary card 3.8s later
+      const nbEventId = `auto-nb-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+      const nbPlayerId = cmd.nextBatterId;
+      window.setTimeout(() => {
+        void handleBroadcastUpdate({
+          manualAnimationEventId: nbEventId,
+          manualAnimationType: 'NEW_BATTER',
+          ...(nbPlayerId ? { spotlightPlayerId: nbPlayerId } : {}),
+        });
+      }, 3800);
+    }
   };
 
   const handleRunTap = (runs: number) => {
@@ -954,6 +1041,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
     setBowlingTeamId(prevBatting);
     setInningsNumber(2);
     setFinalizedResult(undefined);
+    void handleBroadcastUpdate({ activeOverlayGraphic: 'NONE' });
   };
 
   const handleStartSuperOver = () => {
@@ -1160,7 +1248,25 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   };
 
   const queueStats = useMemo(() => summarizeQueueItems(queueItems), [queueItems]);
-  const lastSixDeliveries = useMemo(() => engineState.recentBalls.slice(-6), [engineState.recentBalls]);
+  const currentOverDeliveries = useMemo(
+    () => engineState.currentOverBalls ?? [],
+    [engineState.currentOverBalls]
+  );
+  const preMatchReadiness = useMemo(() => {
+    const teamACount =
+      match.teamAPlayingXI?.length || players.filter((p) => p.teamId === match.teamAId).length;
+    const teamBCount =
+      match.teamBPlayingXI?.length || players.filter((p) => p.teamId === match.teamBId).length;
+    return evaluatePreMatchReadiness(
+      teamACount,
+      teamBCount,
+      match.tossWinnerTeamId,
+      match.tossDecision,
+      2
+    );
+  }, [match.teamAId, match.teamAPlayingXI, match.teamBId, match.teamBPlayingXI, match.tossDecision, match.tossWinnerTeamId, players]);
+  const preMatchLocked =
+    match.status === 'UPCOMING' && commands.length === 0 && !preMatchReadiness.readyToGoLive;
   const striker = engineState.batters[engineState.strikerId];
   const nonStriker = engineState.batters[engineState.nonStrikerId];
   const bowler = engineState.bowlers[engineState.bowlerId];
@@ -1632,10 +1738,19 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                 </>
               )}
               {syncBanner && (
-                <span className="hidden sm:inline font-sans text-[#00D9FF] truncate">
+                <span className="font-sans text-[#00D9FF] break-words">
                   · {syncBanner}
                 </span>
               )}
+              {queueStats.failed > 0 &&
+                (() => {
+                  const firstFailed = queueItems.find((q) => q.status === 'FAILED' && q.lastError);
+                  return firstFailed?.lastError ? (
+                    <span className="font-sans text-[#FF8A24] break-words">
+                      · {firstFailed.lastError}
+                    </span>
+                  ) : null;
+                })()}
             </div>
 
             <div className="flex items-center gap-2">
@@ -1761,19 +1876,21 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
             </div>
           )}
 
-          {/* Last 6 Deliveries Strip */}
+          {/* Current Over Deliveries Strip (Resets on New Over / New Bowler) */}
           <div
             data-testid="last-six-deliveries"
             className="pt-3 border-t border-white/10 flex items-center justify-between gap-2 flex-wrap"
           >
             <span className="text-xs font-medium text-slate-400 shrink-0">
-              {t('lastSixDeliveries')}:
+              {currentOverDeliveries.length === 0 && engineState.legalBalls > 0
+                ? `Over ${Math.floor(engineState.legalBalls / 6) + 1} (New Bowler):`
+                : 'This Over:'}
             </span>
             <div className="flex items-center gap-1.5 flex-wrap">
-              {lastSixDeliveries.length === 0 ? (
+              {currentOverDeliveries.length === 0 ? (
                 <span className="text-xs text-slate-500">{t('awaitingFirstBall')}</span>
               ) : (
-                lastSixDeliveries.map((ball, i) => (
+                currentOverDeliveries.map((ball, i) => (
                   <span
                     key={`${ball}-${i}`}
                     className={`min-w-8 h-8 px-2 rounded-lg flex items-center justify-center font-mono-tabular text-xs font-bold border ${
@@ -1981,13 +2098,37 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                 </span>
               </div>
 
+              {/* Pre-Match Setup Gate Banner */}
+              {preMatchLocked && (
+                <div
+                  data-testid="prematch-setup-gate"
+                  className="p-3.5 rounded-xl bg-[#FF8A24]/15 border border-[#FF8A24]/50 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 text-xs">
+                    <p className="font-bold text-[#FF8A24]">
+                      খেলা লাইভ করার আগে দুই টিমের প্লেয়ার নাম ও টস সম্পন্ন করুন
+                    </p>
+                    <p className="text-slate-200">
+                      {preMatchReadiness.missingReasons.join(' · ')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onBackAdmin}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#FF8A24] text-[#071426] text-xs font-bold hover:bg-[#FFA04D] cursor-pointer shrink-0"
+                  >
+                    Setup Players & Toss
+                  </button>
+                </div>
+              )}
+
               {/* Large Touch Run Grid (0, 1, 2, 3, 4, 5, 6) */}
               <div className="grid grid-cols-4 sm:grid-cols-7 gap-2.5">
                 {[0, 1, 2, 3, 4, 5, 6].map((r) => (
                   <button
                     key={r}
                     type="button"
-                    disabled={engineState.inningsCompleted}
+                    disabled={engineState.inningsCompleted || preMatchLocked}
                     onClick={() => handleRunTap(r)}
                     className={`min-h-[58px] rounded-xl font-mono-tabular text-2xl font-bold transition-transform active:scale-[0.97] cursor-pointer disabled:opacity-40 ${
                       r === 6
@@ -2019,7 +2160,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                     <button
                       key={ext}
                       type="button"
-                      disabled={engineState.inningsCompleted}
+                      disabled={engineState.inningsCompleted || preMatchLocked}
                       onClick={() => {
                         setExtraBonusRuns(
                           ext === 'PENALTY' ? 5 : ext === 'BYE' || ext === 'LEG_BYE' ? 1 : 0
@@ -2035,7 +2176,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
 
                 <button
                   type="button"
-                  disabled={engineState.inningsCompleted}
+                  disabled={engineState.inningsCompleted || preMatchLocked}
                   onClick={handleDeadBall}
                   className="min-h-[50px] px-3 rounded-xl bg-[#071426] border border-white/15 text-xs sm:text-sm font-semibold text-slate-300 hover:border-white/40 active:scale-[0.98] cursor-pointer disabled:opacity-40"
                 >
@@ -2044,7 +2185,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
 
                 <button
                   type="button"
-                  disabled={engineState.inningsCompleted}
+                  disabled={engineState.inningsCompleted || preMatchLocked}
                   onClick={() => setWicketModalOpen(true)}
                   className="col-span-2 sm:col-span-2 min-h-[52px] px-3 rounded-xl bg-red-600 hover:bg-red-500 active:scale-[0.98] text-sm font-bold text-white cursor-pointer disabled:opacity-40"
                 >

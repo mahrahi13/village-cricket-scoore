@@ -1,132 +1,224 @@
 import React from 'react';
-import { motion } from 'motion/react';
-import { TeamCrest } from '../VclLogo';
+import { AnimatePresence, motion } from 'motion/react';
 import {
+  OverlayAnimationEvent,
   OverlayRenderData,
   computeRemainingRunsAndBalls,
+  extractCurrentOverBalls,
   extractDisplayBatters,
   extractDisplayBowler,
-  getBallBadgeTone,
 } from './overlayUtils';
+import { getThemedBallBadgeTone, resolveOverlayTheme } from './overlayThemes';
+import {
+  AnimatedScoreTicker,
+  BroadcastAccentSweep,
+  HdTeamEmblem,
+  ScoreboardEventRibbon,
+  ScoreboardEventWave,
+  getEventFxPalette,
+} from './HdOverlayPrimitives';
 
-export const MainScoreboardGraphic: React.FC<{ data: OverlayRenderData }> = ({ data }) => {
-  const { match, tournament, teamA, teamB, battingTeam, bowlingTeam, scoreState } = data;
+export const MainScoreboardGraphic: React.FC<{
+  data: OverlayRenderData;
+  activeAlert?: OverlayAnimationEvent | null;
+}> = ({ data, activeAlert }) => {
+  const { match, tournament, teamA, teamB, battingTeam, bowlingTeam, scoreState, settings } = data;
+  const theme = resolveOverlayTheme(settings.overlayTheme);
+  const fxPalette = getEventFxPalette(activeAlert?.type, theme.primaryAccent);
   const { totalOvers, target, runsNeeded, ballsRemaining } = computeRemainingRunsAndBalls(
     scoreState,
     match
   );
   const { striker, nonStriker } = extractDisplayBatters(scoreState, match);
   const bowler = extractDisplayBowler(scoreState, match);
-  const lastSix = scoreState.recentBalls.slice(-6);
+  const currentOverBalls = extractCurrentOverBalls(scoreState);
+  const visibleOverBalls = currentOverBalls.slice(-8);
+  const legalInCurrentOver = currentOverBalls.filter(
+    (b) => !b.includes('Wd') && !b.includes('Nb') && !b.includes('Pen') && b !== 'DB'
+  ).length;
+  const emptySlots = Math.max(0, 6 - legalInCurrentOver);
+  const isFreshOver = currentOverBalls.length === 0;
 
   return (
-    <motion.div
-      data-testid="graphic-main-scoreboard"
-      initial={{ opacity: 0, y: 28 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 24 }}
-      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-      className="w-full max-w-[1780px] mx-auto rounded-2xl bg-[#071426]/95 border border-white/20 shadow-[0_24px_60px_rgba(0,0,0,0.65)] overflow-hidden"
-    >
+    <div className="relative w-full max-w-[1820px] mx-auto">
+      <div className="h-9 flex items-end pointer-events-none">
+        <AnimatePresence>
+          {fxPalette && activeAlert && (
+            <ScoreboardEventRibbon
+              key={`main-ribbon-${activeAlert.eventId}`}
+              eventId={activeAlert.eventId}
+              eventType={activeAlert.type}
+              themePrimary={theme.primaryAccent}
+            />
+          )}
+        </AnimatePresence>
+      </div>
+
+      <motion.div
+        data-testid="graphic-main-scoreboard"
+        data-theme={theme.id}
+        data-fx={fxPalette && activeAlert ? activeAlert.type : undefined}
+        initial={{ opacity: 0, y: 36 }}
+        animate={{
+          opacity: 1,
+          y: 0,
+          scale: fxPalette ? [1, 1.014, 1] : 1,
+        }}
+        exit={{ opacity: 0, y: 28 }}
+        transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
+        style={
+          fxPalette
+            ? {
+                boxShadow: `0 0 42px ${fxPalette.accent}66, 0 22px 54px rgba(0,0,0,0.68)`,
+              }
+            : undefined
+        }
+        className={`relative w-full ${theme.shapeClass} ${theme.shellClass} overflow-hidden will-change-transform`}
+      >
+        {fxPalette && activeAlert && (
+          <ScoreboardEventWave
+            eventId={activeAlert.eventId}
+            eventType={activeAlert.type}
+            themePrimary={theme.primaryAccent}
+          />
+        )}
+
+        {/* Sharp animated broadcast accent edge */}
+        <BroadcastAccentSweep gradient={fxPalette ? fxPalette.gradient : theme.accentLineStyle} heightClass="h-[6px]" />
+
       {/* Top Broadcast Strip: Match & Target Summary */}
-      <div className="px-7 py-2.5 bg-[#0D213B] border-b border-white/10 flex items-center justify-between gap-6">
+      <div
+        className={`px-8 py-2.5 ${theme.headerBarClass} flex items-center justify-between gap-6`}
+      >
         <div className="flex items-center gap-4 min-w-0">
-          <span className="font-display text-sm font-bold tracking-wider uppercase text-[#00D9FF] truncate">
+          <span
+            style={{ color: theme.primaryAccent }}
+            className="font-display text-lg font-bold tracking-wider uppercase truncate"
+          >
             {tournament?.name ?? 'VILLAGE CRICKET LIVE'}
           </span>
-          <span className="text-white/30" aria-hidden="true">
+          <span className="text-white/35 text-lg" aria-hidden="true">
             |
           </span>
-          <span className="text-sm font-semibold text-slate-200 truncate">
+          <span className="text-base font-semibold text-white truncate">
             {teamA?.name ?? 'Team A'} vs {teamB?.name ?? 'Team B'}
           </span>
-          <span className="text-white/30" aria-hidden="true">
+          <span className="text-white/35 text-lg" aria-hidden="true">
             |
           </span>
-          <span className="text-xs font-medium text-slate-300 uppercase tracking-wider">
+          <span className="text-sm font-semibold text-slate-200 uppercase tracking-wider whitespace-nowrap">
             INNINGS {scoreState.inningsNumber} · {match.ballType}
           </span>
         </div>
 
-        <div className="flex items-center gap-6 font-mono-tabular text-sm font-semibold shrink-0">
+        <div className="flex items-center gap-6 font-mono-tabular text-base font-bold shrink-0">
           {target !== undefined && runsNeeded !== undefined ? (
-            <span className="text-[#FF8A24]">
+            <span
+              className={`px-4 py-0.5 rounded-md ${theme.targetStripClass} tracking-wide`}
+            >
               TARGET {target} · NEED {runsNeeded} OFF {ballsRemaining} BALLS
             </span>
           ) : (
-            <span className="text-slate-300">
-              PARTNERSHIP {scoreState.partnershipRuns ?? 0} ({scoreState.partnershipBalls ?? 0})
+            <span className="text-slate-100">
+              PARTNERSHIP{' '}
+              <span style={{ color: theme.primaryAccent }}>
+                {scoreState.partnershipRuns ?? 0}
+              </span>{' '}
+              <span className="text-slate-300 font-medium">
+                ({scoreState.partnershipBalls ?? 0}b)
+              </span>
             </span>
           )}
         </div>
       </div>
 
-      {/* Main Broadcast Row */}
-      <div className="px-7 py-4 grid grid-cols-12 items-center gap-6">
-        {/* Batting & Bowling Team + Main Score */}
-        <div className="col-span-4 flex items-center gap-4 min-w-0 border-r border-white/10 pr-5">
-          {battingTeam && (
-            <TeamCrest
-              shortCode={battingTeam.shortCode}
-              primaryColor={battingTeam.primaryColor}
-              secondaryColor={battingTeam.secondaryColor}
-              logoUrl={battingTeam.logoUrl}
-              size="lg"
-            />
-          )}
+      {/* Main HD Scoreboard Body */}
+      <div className="grid grid-cols-12 items-stretch min-h-[126px]">
+        {/* Left Hero Score Block (Angled broadcast polygon for crisp TV-network look) */}
+        <div
+          style={theme.scoreBlockClip ? { clipPath: theme.scoreBlockClip } : undefined}
+          className={`col-span-4 ${theme.scoreBlockClass} px-7 py-4 pr-10 flex items-center gap-5 min-w-0`}
+        >
+          <HdTeamEmblem team={battingTeam} fallbackCode="BAT" size="lg" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-xl font-bold text-white truncate">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`font-display text-2xl font-extrabold uppercase tracking-wide truncate ${theme.scoreTextClass}`}
+              >
                 {battingTeam?.name ?? 'Batting'}
               </span>
-              <span className="text-xs font-bold text-[#FF8A24] uppercase tracking-wider shrink-0">
+              <span
+                className={`text-sm font-bold uppercase tracking-wider shrink-0 opacity-85 ${theme.scoreTextClass}`}
+              >
                 v {bowlingTeam?.shortCode ?? 'BOWL'}
               </span>
             </div>
-            <div className="flex items-baseline gap-3 mt-0.5">
-              <span className="font-mono-tabular text-5xl font-bold text-white leading-none tracking-tight">
-                {scoreState.runs}/{scoreState.wickets}
-              </span>
-              <span className="font-mono-tabular text-xl font-semibold text-[#00D9FF]">
-                {scoreState.oversDisplay}/{totalOvers} OV
+            <div className="flex items-baseline gap-4 mt-0.5">
+              <motion.span
+                key={`main-score-pop-${fxPalette && activeAlert ? activeAlert.eventId : 'idle'}`}
+                initial={fxPalette ? { scale: 1.06 } : false}
+                animate={{ scale: 1 }}
+                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                className={`font-display text-[68px] font-extrabold leading-[0.9] tracking-tight tabular-nums origin-left will-change-transform ${theme.scoreTextClass}`}
+              >
+                <AnimatedScoreTicker value={scoreState.runs} />
+                <span className="opacity-70 mx-0.5">/</span>
+                <AnimatedScoreTicker value={scoreState.wickets} />
+              </motion.span>
+              <span
+                className={`font-mono-tabular text-2xl font-bold leading-none whitespace-nowrap ${theme.scoreTextClass} opacity-90`}
+              >
+                {scoreState.oversDisplay}
+                <span className="text-lg opacity-75">/{totalOvers} OV</span>
               </span>
             </div>
           </div>
         </div>
 
-        {/* Batters Box */}
-        <div className="col-span-3 space-y-1.5 border-r border-white/10 pr-5 font-mono-tabular">
-          <div className="flex items-center justify-between gap-3 text-base">
-            <span className="font-sans font-bold text-white truncate flex items-center gap-1.5">
-              <span className="text-[#FF8A24] font-mono-tabular">▶</span>
+        {/* Center Batters Panel */}
+        <div
+          className={`col-span-3 px-6 py-4 flex flex-col justify-center gap-2 border-r ${theme.dividerClass} font-mono-tabular`}
+        >
+          <div className="flex items-center justify-between gap-3 text-xl">
+            <span className={`font-sans font-extrabold truncate flex items-center gap-2 ${theme.titleTextClass}`}>
+              <span style={{ color: theme.secondaryAccent }} className="text-base leading-none">
+                ▶
+              </span>
               <span className="truncate">{striker.name}</span>
             </span>
-            <span className="font-bold text-white shrink-0">
+            <span className={`font-extrabold shrink-0 ${theme.titleTextClass}`}>
               {striker.runs}
-              <span className="text-slate-400 text-sm font-normal ml-1">({striker.balls})</span>
+              <span className={`text-base font-medium ml-1 ${theme.mutedTextClass}`}>
+                ({striker.balls})
+              </span>
             </span>
           </div>
+
           {nonStriker && (
-            <div className="flex items-center justify-between gap-3 text-base">
-              <span className="font-sans font-medium text-slate-300 truncate pl-4">
+            <div className="flex items-center justify-between gap-3 text-xl">
+              <span className={`font-sans font-semibold truncate pl-6 ${theme.mutedTextClass}`}>
                 {nonStriker.name}
               </span>
-              <span className="font-semibold text-slate-200 shrink-0">
+              <span className={`font-bold shrink-0 ${theme.mutedTextClass}`}>
                 {nonStriker.runs}
-                <span className="text-slate-400 text-sm font-normal ml-1">
+                <span className="text-base font-normal opacity-80 ml-1">
                   ({nonStriker.balls})
                 </span>
               </span>
             </div>
           )}
-          <div className="flex items-center gap-4 pt-1 text-xs text-slate-300">
-            <span>
-              CRR <strong className="text-[#00D9FF]">{scoreState.currentRunRate.toFixed(2)}</strong>
+
+          <div className="flex items-center gap-5 pt-1 text-sm font-bold">
+            <span className={theme.mutedTextClass}>
+              CRR{' '}
+              <strong style={{ color: theme.primaryAccent }} className="text-base ml-1">
+                {scoreState.currentRunRate.toFixed(2)}
+              </strong>
             </span>
             {scoreState.requiredRunRate !== undefined && (
-              <span>
+              <span className={theme.mutedTextClass}>
                 RRR{' '}
-                <strong className="text-[#FF8A24]">
+                <strong style={{ color: theme.secondaryAccent }} className="text-base ml-1">
                   {scoreState.requiredRunRate.toFixed(2)}
                 </strong>
               </span>
@@ -134,53 +226,89 @@ export const MainScoreboardGraphic: React.FC<{ data: OverlayRenderData }> = ({ d
           </div>
         </div>
 
-        {/* Bowler & Last 6 Balls */}
-        <div className="col-span-5 flex items-center justify-between gap-5 pl-1">
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2">
-              {bowlingTeam && (
-                <TeamCrest
-                  shortCode={bowlingTeam.shortCode}
-                  primaryColor={bowlingTeam.primaryColor}
-                  secondaryColor={bowlingTeam.secondaryColor}
-                  logoUrl={bowlingTeam.logoUrl}
-                  size="sm"
-                />
-              )}
+        {/* Right Bowler & Last 6 Deliveries */}
+        <div className="col-span-5 px-7 py-4 flex items-center justify-between gap-6">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex items-center gap-3.5">
+              <HdTeamEmblem team={bowlingTeam} fallbackCode="BWL" size="md" />
               <div className="min-w-0">
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">BOWLER</p>
-                <p className="font-sans text-base font-bold text-white truncate">{bowler.name}</p>
+                <p
+                  className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}
+                >
+                  BOWLER
+                </p>
+                <p className={`font-sans text-2xl font-extrabold truncate leading-tight ${theme.titleTextClass}`}>
+                  {bowler.name}
+                </p>
               </div>
             </div>
-            <p className="font-mono-tabular text-sm font-semibold text-[#00D9FF]">
-              {bowler.wickets}-{bowler.runsConceded}{' '}
-              <span className="text-slate-300 font-normal">
-                ({bowler.overs} ov · M {bowler.maidens} · Econ {bowler.economy})
+            <p className="font-mono-tabular text-lg font-bold pl-1">
+              <span style={{ color: theme.primaryAccent }}>
+                {bowler.wickets}-{bowler.runsConceded}
+              </span>{' '}
+              <span className={`text-base font-semibold ${theme.mutedTextClass}`}>
+                ({bowler.overs} ov · Econ {bowler.economy})
               </span>
             </p>
           </div>
 
-          <div className="shrink-0 space-y-1.5 text-right">
-            <p className="text-[11px] uppercase tracking-wider text-slate-400">THIS OVER / LAST 6</p>
+          <div className="shrink-0 space-y-2 text-right">
+            <p
+              className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}
+            >
+              {isFreshOver
+                ? scoreState.legalBalls > 0
+                  ? `OVER ${Math.floor(scoreState.legalBalls / 6) + 1} · NEW BOWLER`
+                  : 'THIS OVER'
+                : `THIS OVER (${Math.floor(scoreState.legalBalls / 6) + (scoreState.legalBalls > 0 && scoreState.legalBalls % 6 === 0 ? 0 : 1)})`}
+            </p>
             <div className="flex items-center justify-end gap-2">
-              {lastSix.length === 0 ? (
-                <span className="text-xs text-slate-400 font-mono-tabular">Play underway</span>
-              ) : (
-                lastSix.map((ball, i) => (
-                  <span
-                    key={`${ball}-${i}`}
-                    className={`min-w-9 h-9 px-2 rounded-lg flex items-center justify-center font-mono-tabular text-sm font-bold border ${getBallBadgeTone(
-                      ball
+              {visibleOverBalls.map((ball, i) => {
+                const isLatestFxBall = Boolean(fxPalette && i === visibleOverBalls.length - 1);
+                return (
+                  <motion.span
+                    key={`${ball}-${i}-${scoreState.legalBalls}`}
+                    initial={{ scale: 0.72, opacity: 0 }}
+                    animate={
+                      isLatestFxBall
+                        ? { scale: [1, 1.24, 1.08, 1], opacity: 1 }
+                        : { scale: 1, opacity: 1 }
+                    }
+                    transition={
+                      isLatestFxBall
+                        ? { duration: 0.55, ease: [0.16, 1, 0.3, 1] }
+                        : { duration: 0.2, delay: i * 0.025, ease: [0.16, 1, 0.3, 1] }
+                    }
+                    style={
+                      isLatestFxBall && fxPalette
+                        ? { boxShadow: `0 0 0 3px ${fxPalette.accent}, 0 0 18px ${fxPalette.accent}` }
+                        : undefined
+                    }
+                    className={`min-w-10 h-10 px-2 rounded-full flex items-center justify-center font-mono-tabular text-sm font-extrabold border-2 will-change-transform ${getThemedBallBadgeTone(
+                      ball,
+                      theme
                     )}`}
                   >
                     {ball}
-                  </span>
-                ))
-              )}
+                  </motion.span>
+                );
+              })}
+              {Array.from({ length: emptySlots }).map((_, idx) => (
+                <span
+                  key={`slot-${idx}`}
+                  className={`w-10 h-10 rounded-full border-2 border-dashed flex items-center justify-center font-mono-tabular text-xs font-bold opacity-40 ${
+                    theme.isLight ? 'border-slate-500 text-slate-600' : 'border-white/45 text-white/60'
+                  }`}
+                  aria-hidden="true"
+                >
+                  ·
+                </span>
+              ))}
             </div>
           </div>
         </div>
       </div>
-    </motion.div>
+      </motion.div>
+    </div>
   );
 };

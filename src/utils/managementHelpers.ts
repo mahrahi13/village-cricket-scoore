@@ -83,3 +83,41 @@ export function getFormatDefaultOvers(format: Match['format']): number | null {
   if (format === 'T20') return 20;
   return null;
 }
+
+export interface PreMatchReadiness {
+  teamACount: number;
+  teamBCount: number;
+  squadsReady: boolean;
+  tossReady: boolean;
+  readyToGoLive: boolean;
+  missingReasons: string[];
+}
+
+export function evaluatePreMatchReadiness(
+  teamACount: number,
+  teamBCount: number,
+  tossWinnerTeamId?: string,
+  tossDecision?: TossDecision,
+  minPlayersPerTeam = 2
+): PreMatchReadiness {
+  const squadsReady = teamACount >= minPlayersPerTeam && teamBCount >= minPlayersPerTeam;
+  const tossReady = Boolean(tossWinnerTeamId && tossDecision);
+  const missingReasons: string[] = [];
+  if (teamACount < minPlayersPerTeam) {
+    missingReasons.push(`Team A needs at least ${minPlayersPerTeam} players (${teamACount} added)`);
+  }
+  if (teamBCount < minPlayersPerTeam) {
+    missingReasons.push(`Team B needs at least ${minPlayersPerTeam} players (${teamBCount} added)`);
+  }
+  if (!tossReady) {
+    missingReasons.push('Toss winner & decision required');
+  }
+  return {
+    teamACount,
+    teamBCount,
+    squadsReady,
+    tossReady,
+    readyToGoLive: squadsReady && tossReady,
+    missingReasons,
+  };
+}

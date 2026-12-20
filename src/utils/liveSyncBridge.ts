@@ -72,6 +72,22 @@ export function engineStateToScoreStateDoc(
         }
       : {}),
     recentBalls: state.recentBalls.slice(-12),
+    currentOverBalls: (state.currentOverBalls ?? []).slice(-16),
+    ...(state.lastCompletedOverBalls?.length
+      ? { lastCompletedOverBalls: state.lastCompletedOverBalls.slice(-16) }
+      : {}),
+    ...(state.lastCompletedOverBowler
+      ? { lastCompletedOverBowler: state.lastCompletedOverBowler }
+      : {}),
+    ...(state.lastCompletedOverRuns !== undefined
+      ? { lastCompletedOverRuns: state.lastCompletedOverRuns }
+      : {}),
+    ...(state.lastCompletedOverWickets !== undefined
+      ? { lastCompletedOverWickets: state.lastCompletedOverWickets }
+      : {}),
+    ...(state.strikerId ? { strikerId: state.strikerId } : {}),
+    ...(state.nonStrikerId ? { nonStrikerId: state.nonStrikerId } : {}),
+    ...(state.bowlerId ? { bowlerId: state.bowlerId } : {}),
     lastAnimationEventId: state.lastAnimation?.eventId,
     lastAnimationType: state.lastAnimation?.type,
     version,
@@ -135,6 +151,15 @@ export function saveLocalLiveSnapshot(matchId: string, snapshot: LocalLiveSnapsh
   } catch {
     // Ignore storage quota errors
   }
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(`vcl_live_channel_${matchId}`);
+      ch.postMessage({ kind: 'SCORE_SNAPSHOT', snapshot });
+      ch.close();
+    }
+  } catch {
+    // Ignore BroadcastChannel errors
+  }
 }
 
 export function readLocalLiveSnapshot(matchId: string): LocalLiveSnapshot | null {
@@ -157,6 +182,15 @@ export function saveLocalBroadcastSettings(
     window.localStorage.setItem(`vcl_broadcast_settings_${matchId}`, JSON.stringify(settings));
   } catch {
     // Ignore storage quota errors
+  }
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(`vcl_live_channel_${matchId}`);
+      ch.postMessage({ kind: 'BROADCAST_SETTINGS', settings });
+      ch.close();
+    }
+  } catch {
+    // Ignore BroadcastChannel errors
   }
 }
 

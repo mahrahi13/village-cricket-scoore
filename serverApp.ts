@@ -98,6 +98,22 @@ export const VALID_OVERLAY_GRAPHICS = new Set([
   'INNINGS_BREAK',
   'RESULT',
   'POTM',
+  'PLAYER_CARD',
+  'BOWLER_CARD',
+  'PARTNERSHIP',
+  'SQUAD_LIST',
+]);
+export const VALID_OVERLAY_THEMES = new Set([
+  'vcl-pro',
+  'ipl-gold',
+  'glass-broadcast',
+  'esports-slate',
+  'bengal-tiger',
+  'obsidian-rose',
+  'royal-emerald',
+  'arctic-glass',
+  'copper-stadium',
+  'midnight-sapphire',
 ]);
 
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -348,6 +364,20 @@ export function validateBroadcastPayload(body: unknown): { valid: boolean; error
   if (typeof payload.showSponsorBanner !== 'boolean') {
     return { valid: false, error: 'showSponsorBanner must be a boolean.' };
   }
+  if (
+    payload.overlayTheme !== undefined &&
+    (typeof payload.overlayTheme !== 'string' || !VALID_OVERLAY_THEMES.has(payload.overlayTheme))
+  ) {
+    return { valid: false, error: 'Invalid overlayTheme.' };
+  }
+  for (const key of ['spotlightPlayerId', 'spotlightTeamId', 'spotlightBatter2Id'] as const) {
+    if (
+      payload[key] !== undefined &&
+      (typeof payload[key] !== 'string' || (payload[key] as string).length > 128)
+    ) {
+      return { valid: false, error: `Invalid ${key}.` };
+    }
+  }
   return { valid: true };
 }
 
@@ -405,10 +435,18 @@ async function checkOrWriteEventViaRest(
   authUser: AuthenticatedUser,
   fetchImpl: typeof fetch,
   delivery?: ServerDeliveryPayload
-): Promise<{ status: number; deduplicated: boolean; transactionUsed: boolean; error?: string }> {
+): Promise<{
+  status: number;
+  deduplicated: boolean;
+  transactionUsed: boolean;
+  restError?: boolean;
+  error?: string;
+}> {
   const baseUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents`;
 
-  // Attempt to open a readWrite Firestore transaction for atomic idempotency + multi-doc commit
+  // Attempt to open a readWrite Firestore transaction for atomic idempotency + multi-doc commit.
+  // If Firestore REST denies/rejects beginTransaction for an end-user Firebase ID token (common on
+  // Firestore Enterprise Edition), fall back to direct atomic commit with currentDocument: { exists: false }.
   let transactionId: string | undefined;
   const beginRes = await fetchImpl(`${baseUrl}:beginTransaction`, {
     method: 'POST',
@@ -419,14 +457,6 @@ async function checkOrWriteEventViaRest(
     body: JSON.stringify({ options: { readWrite: {} } }),
   }).catch(() => null);
 
-  if (beginRes?.status === 403) {
-    return {
-      status: 403,
-      deduplicated: false,
-      transactionUsed: false,
-      error: 'User is not authorized to start a scoring transaction.',
-    };
-  }
   if (beginRes?.ok) {
     const txPayload = (await beginRes.json().catch(() => ({}))) as { transaction?: string };
     if (typeof txPayload.transaction === 'string' && txPayload.transaction.length > 0) {
@@ -449,6 +479,7 @@ async function checkOrWriteEventViaRest(
       status: 403,
       deduplicated: false,
       transactionUsed: Boolean(transactionId),
+      restError: true,
       error: 'User is not authorized to score this match.',
     };
   }
@@ -544,6 +575,7 @@ async function checkOrWriteEventViaRest(
       status: commitRes.status,
       deduplicated: false,
       transactionUsed: Boolean(transactionId),
+      restError: true,
       error: `Firestore rejected scoring event: ${errText}`,
     };
   }
@@ -1085,7 +1117,10 @@ export function createApiApp(deps: ApiAppDependencies): Express {
             ip,
             detail: result.error,
           });
-          res.status(result.status).json({ error: result.error });
+          res.status(result.status).json({
+            error: result.error,
+            ...(result.restError ? { restError: true } : {}),
+          });
           return;
         }
         emitAudit({
@@ -1156,15 +1191,45 @@ export function createApiApp(deps: ApiAppDependencies): Express {
         return;
       }
 
-      const { layoutMode, activeOverlayGraphic, showSponsorBanner } = req.body as {
+      const {
+        layoutMode,
+        activeOverlayGraphic,
+        showSponsorBanner,
+        overlayTheme,
+        spotlightPlayerId,
+        spotlightTeamId,
+        spotlightBatter2Id,
+      } = req.body as {
         layoutMode: string;
         activeOverlayGraphic: string;
         showSponsorBanner: boolean;
+        overlayTheme?: string;
+        spotlightPlayerId?: string;
+        spotlightTeamId?: string;
+        spotlightBatter2Id?: string;
       };
 
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${databaseId}/documents`;
       const commitUrl = `${baseUrl}:commit`;
       const docPath = `projects/${firebaseConfig.projectId}/databases/${databaseId}/documents/matches/${matchId}/broadcast_settings/default`;
+
+      const broadcastFields: Record<string, FirestoreFieldValue> = {
+        layoutMode: { stringValue: layoutMode },
+        activeOverlayGraphic: { stringValue: activeOverlayGraphic },
+        showSponsorBanner: { booleanValue: showSponsorBanner },
+      };
+      if (overlayTheme) {
+        broadcastFields.overlayTheme = { stringValue: overlayTheme };
+      }
+      if (spotlightPlayerId) {
+        broadcastFields.spotlightPlayerId = { stringValue: spotlightPlayerId };
+      }
+      if (spotlightTeamId) {
+        broadcastFields.spotlightTeamId = { stringValue: spotlightTeamId };
+      }
+      if (spotlightBatter2Id) {
+        broadcastFields.spotlightBatter2Id = { stringValue: spotlightBatter2Id };
+      }
 
       const commitRes = await fetchImpl(commitUrl, {
         method: 'POST',
@@ -1177,11 +1242,7 @@ export function createApiApp(deps: ApiAppDependencies): Express {
             {
               update: {
                 name: docPath,
-                fields: {
-                  layoutMode: { stringValue: layoutMode },
-                  activeOverlayGraphic: { stringValue: activeOverlayGraphic },
-                  showSponsorBanner: { booleanValue: showSponsorBanner },
-                },
+                fields: broadcastFields,
               },
               updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
             },
@@ -1203,8 +1264,11 @@ export function createApiApp(deps: ApiAppDependencies): Express {
         matchId,
         statusCode: 200,
         ip,
-        detail: `${layoutMode}/${activeOverlayGraphic}`,
+        detail: `${layoutMode}/${activeOverlayGraphic}${overlayTheme ? `/${overlayTheme}` : ''}`,
       });
+
+      const layoutParam = layoutMode === 'LOWER_THIRD' ? 'lower-third' : layoutMode;
+      const themeParam = overlayTheme ? `&theme=${encodeURIComponent(overlayTheme)}` : '';
 
       res.json({
         ok: true,
@@ -1212,7 +1276,8 @@ export function createApiApp(deps: ApiAppDependencies): Express {
         layoutMode,
         activeOverlayGraphic,
         showSponsorBanner,
-        overlayPath: `/overlay/${encodeURIComponent(matchId)}?layout=${layoutMode === 'LOWER_THIRD' ? 'lower-third' : layoutMode}`,
+        ...(overlayTheme ? { overlayTheme } : {}),
+        overlayPath: `/overlay/${encodeURIComponent(matchId)}?layout=${layoutParam}${themeParam}`,
       });
     }
   );

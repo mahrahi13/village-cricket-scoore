@@ -226,13 +226,27 @@ export interface EngineState {
   overSummaries: OverSummaryItem[];
   deliveries: DeliveryRecord[];
   recentBalls: string[];
+  currentOverBalls: string[];
+  lastCompletedOverBalls?: string[];
+  lastCompletedOverBowler?: string;
+  lastCompletedOverRuns?: number;
+  lastCompletedOverWickets?: number;
   auditHistory: AuditEntry[];
   currentRunRate: number;
   requiredRunRate?: number;
   needsNewBowler: boolean;
   lastAnimation?: {
     eventId: string;
-    type: 'FOUR' | 'SIX' | 'WICKET' | 'OVER_COMPLETE' | 'INNINGS_BREAK' | 'MATCH_WON';
+    type:
+      | 'FOUR'
+      | 'SIX'
+      | 'WICKET'
+      | 'NO_BALL'
+      | 'OVER_COMPLETE'
+      | 'NEW_BOWLER'
+      | 'NEW_BATTER'
+      | 'INNINGS_BREAK'
+      | 'MATCH_WON';
     label: string;
   };
   appliedEventIds: string[];
@@ -431,6 +445,7 @@ export function createInitialEngineState(config: EngineMatchConfig): EngineState
     overSummaries: [],
     deliveries: [],
     recentBalls: [],
+    currentOverBalls: [],
     auditHistory: [],
     currentRunRate: 0,
     requiredRunRate:
@@ -467,6 +482,7 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
   }
 
   if (cmd.type === 'CHANGE_STRIKER') {
+    const isNew = next.strikerId !== cmd.batterId;
     if (!next.batters[cmd.batterId]) {
       next.batters[cmd.batterId] = {
         playerId: cmd.batterId,
@@ -479,10 +495,18 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
       };
     }
     next.strikerId = cmd.batterId;
+    if (isNew) {
+      next.lastAnimation = {
+        eventId: cmd.eventId,
+        type: 'NEW_BATTER',
+        label: `New Batter: ${cmd.batterName}`,
+      };
+    }
     return next;
   }
 
   if (cmd.type === 'CHANGE_NON_STRIKER') {
+    const isNew = next.nonStrikerId !== cmd.batterId;
     if (!next.batters[cmd.batterId]) {
       next.batters[cmd.batterId] = {
         playerId: cmd.batterId,
@@ -495,10 +519,18 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
       };
     }
     next.nonStrikerId = cmd.batterId;
+    if (isNew) {
+      next.lastAnimation = {
+        eventId: cmd.eventId,
+        type: 'NEW_BATTER',
+        label: `New Batter: ${cmd.batterName}`,
+      };
+    }
     return next;
   }
 
   if (cmd.type === 'CHANGE_BOWLER') {
+    const isNew = next.bowlerId !== cmd.bowlerId;
     if (!next.bowlers[cmd.bowlerId]) {
       next.bowlers[cmd.bowlerId] = {
         playerId: cmd.bowlerId,
@@ -515,10 +547,32 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
     }
     next.bowlerId = cmd.bowlerId;
     next.needsNewBowler = false;
+    if (next.legalBalls % 6 === 0) {
+      next.currentOverBalls = [];
+    }
+    if (isNew) {
+      next.lastAnimation = {
+        eventId: cmd.eventId,
+        type: 'NEW_BOWLER',
+        label: `New Bowler: ${cmd.bowlerName}`,
+      };
+    }
     return next;
   }
 
   if (cmd.type === 'END_OVER') {
+    const curBowler = next.bowlers[next.bowlerId];
+    const currentOverNumber = Math.floor(next.legalBalls / 6) + 1;
+    const summary =
+      next.overSummaries.find((o) => o.overNumber === currentOverNumber) ??
+      next.overSummaries[next.overSummaries.length - 1];
+    if (next.currentOverBalls.length > 0) {
+      next.lastCompletedOverBalls = [...next.currentOverBalls];
+      next.lastCompletedOverBowler = curBowler?.name ?? summary?.bowlerName;
+      next.lastCompletedOverRuns = summary?.runs ?? curBowler?.currentOverRuns ?? 0;
+      next.lastCompletedOverWickets = summary?.wickets ?? 0;
+    }
+    next.currentOverBalls = [];
     resetAllBowlersCurrentOver(next.bowlers);
     const temp = next.strikerId;
     next.strikerId = next.nonStrikerId;
@@ -627,6 +681,7 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
       label,
     });
     next.recentBalls = [...next.recentBalls, label].slice(-12);
+    next.currentOverBalls = [...next.currentOverBalls, label].slice(-16);
 
     next.currentRunRate = calculateRunRate(next.runs, next.legalBalls);
     if (next.targetRuns !== undefined) {
@@ -748,6 +803,7 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
   });
 
   next.recentBalls = [...next.recentBalls, label].slice(-12);
+  next.currentOverBalls = [...next.currentOverBalls, label].slice(-16);
 
   // Wicket handling
   if (cmd.isWicket && dismissal) {
@@ -816,6 +872,12 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
       type: 'FOUR',
       label: `FOUR! ${striker.name}`,
     };
+  } else if (isNoBall) {
+    next.lastAnimation = {
+      eventId: cmd.eventId,
+      type: 'NO_BALL',
+      label: `NO BALL! FREE HIT · ${bowler.name}`,
+    };
   }
 
   // Strike rotation for completed running runs (excluding 1-run penalty of wide/no-ball)
@@ -836,6 +898,11 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
     if (bowler.currentOverLegalBalls === 6 && bowler.currentOverRuns === 0) {
       bowler.maidens += 1;
     }
+    next.lastCompletedOverBalls = [...overSummary.balls].slice(-16);
+    next.lastCompletedOverBowler = bowler.name;
+    next.lastCompletedOverRuns = overSummary.runs;
+    next.lastCompletedOverWickets = overSummary.wickets;
+    next.currentOverBalls = [];
     resetAllBowlersCurrentOver(next.bowlers);
 
     // Rotate strike at end of over

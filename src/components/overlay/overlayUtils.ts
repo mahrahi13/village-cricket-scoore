@@ -187,6 +187,67 @@ export function extractDisplayBowler(
   };
 }
 
+export function extractCurrentOverBalls(scoreState: LiveScoreStateDoc): string[] {
+  if (Array.isArray(scoreState.currentOverBalls)) {
+    return scoreState.currentOverBalls;
+  }
+  const legalInOver = scoreState.legalBalls % 6;
+  // When an over just finished (e.g. 1.0, 2.0, 8.0), show fresh empty over instead of previous bowler's balls
+  if (scoreState.legalBalls > 0 && legalInOver === 0) {
+    return [];
+  }
+  if (scoreState.legalBalls === 0 && scoreState.recentBalls.length === 0) {
+    return [];
+  }
+  if (legalInOver === 0) {
+    // Only non-legal extras (Wd/Nb) bowled in over 0 so far
+    return scoreState.recentBalls.slice(-12);
+  }
+  // Safe backward-compatible fallback: slice backwards until legalInOver legal deliveries are collected
+  const collected: string[] = [];
+  let legalCount = 0;
+  for (let i = scoreState.recentBalls.length - 1; i >= 0; i -= 1) {
+    const ball = scoreState.recentBalls[i];
+    const isNonLegal = ball.includes('Wd') || ball.includes('Nb') || ball.includes('Pen') || ball === 'DB';
+    collected.unshift(ball);
+    if (!isNonLegal) {
+      legalCount += 1;
+      if (legalCount >= legalInOver) {
+        break;
+      }
+    }
+  }
+  return collected;
+}
+
+export interface CompletedOverSummary {
+  balls: string[];
+  bowlerName: string;
+  runs?: number;
+  wickets?: number;
+}
+
+export function extractCompletedOverSummary(
+  scoreState: LiveScoreStateDoc,
+  match: Match
+): CompletedOverSummary {
+  const fallbackBowler = extractDisplayBowler(scoreState, match);
+  if (Array.isArray(scoreState.lastCompletedOverBalls) && scoreState.lastCompletedOverBalls.length > 0) {
+    return {
+      balls: scoreState.lastCompletedOverBalls,
+      bowlerName: scoreState.lastCompletedOverBowler || fallbackBowler.name,
+      runs: scoreState.lastCompletedOverRuns,
+      wickets: scoreState.lastCompletedOverWickets,
+    };
+  }
+  return {
+    balls: scoreState.recentBalls.slice(-6),
+    bowlerName: fallbackBowler.name,
+    runs: undefined,
+    wickets: undefined,
+  };
+}
+
 export function getBallBadgeTone(ball: string): string {
   if (ball.includes('W') && !ball.includes('Wd')) {
     return 'bg-red-600/90 border-red-300 text-white';
@@ -258,7 +319,11 @@ export function normalizeAnimationType(
     rawType === 'FOUR' ||
     rawType === 'SIX' ||
     rawType === 'WICKET' ||
-    rawType === 'OVER_COMPLETE'
+    rawType === 'NO_BALL' ||
+    rawType === 'OVER_COMPLETE' ||
+    rawType === 'NEW_BATTER' ||
+    rawType === 'NEW_BOWLER' ||
+    rawType === 'INNINGS_BREAK'
   ) {
     return rawType;
   }

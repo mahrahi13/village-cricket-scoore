@@ -332,7 +332,10 @@ service cloud.firestore {
           'strikerName', 'strikerRuns', 'strikerBalls', 'strikerFours', 'strikerSixes',
           'nonStrikerName', 'nonStrikerRuns', 'nonStrikerBalls', 'nonStrikerFours', 'nonStrikerSixes',
           'bowlerName', 'bowlerOvers', 'bowlerMaidens', 'bowlerRuns', 'bowlerWickets',
-          'recentBalls', 'lastAnimationEventId', 'lastAnimationType', 'version', 'updatedAt'
+          'recentBalls', 'currentOverBalls', 'lastCompletedOverBalls', 'lastCompletedOverBowler',
+          'lastCompletedOverRuns', 'lastCompletedOverWickets',
+          'strikerId', 'nonStrikerId', 'bowlerId',
+          'lastAnimationEventId', 'lastAnimationType', 'version', 'updatedAt'
         ]) &&
         data.matchId == matchId &&
         data.status in ['UPCOMING', 'LIVE', 'INNINGS_BREAK', 'COMPLETED'] &&
@@ -365,6 +368,14 @@ service cloud.firestore {
         (!('bowlerWickets' in data) || (data.bowlerWickets is int && data.bowlerWickets >= 0 && data.bowlerWickets <= 10)) &&
         data.recentBalls is list && data.recentBalls.size() <= 12 &&
         (data.recentBalls.size() == 0 || (data.recentBalls[0] is string && data.recentBalls[0].size() <= 12)) &&
+        (!('currentOverBalls' in data) || (data.currentOverBalls is list && data.currentOverBalls.size() <= 16 && (data.currentOverBalls.size() == 0 || (data.currentOverBalls[0] is string && data.currentOverBalls[0].size() <= 12)))) &&
+        (!('lastCompletedOverBalls' in data) || (data.lastCompletedOverBalls is list && data.lastCompletedOverBalls.size() <= 16 && (data.lastCompletedOverBalls.size() == 0 || (data.lastCompletedOverBalls[0] is string && data.lastCompletedOverBalls[0].size() <= 12)))) &&
+        (!('lastCompletedOverBowler' in data) || (data.lastCompletedOverBowler is string && data.lastCompletedOverBowler.size() <= 80)) &&
+        (!('lastCompletedOverRuns' in data) || (data.lastCompletedOverRuns is int && data.lastCompletedOverRuns >= 0 && data.lastCompletedOverRuns <= 200)) &&
+        (!('lastCompletedOverWickets' in data) || (data.lastCompletedOverWickets is int && data.lastCompletedOverWickets >= 0 && data.lastCompletedOverWickets <= 10)) &&
+        (!('strikerId' in data) || (data.strikerId is string && data.strikerId.size() <= 128)) &&
+        (!('nonStrikerId' in data) || (data.nonStrikerId is string && data.nonStrikerId.size() <= 128)) &&
+        (!('bowlerId' in data) || (data.bowlerId is string && data.bowlerId.size() <= 128)) &&
         (!('lastAnimationEventId' in data) || (data.lastAnimationEventId is string && data.lastAnimationEventId.size() <= 128)) &&
         (!('lastAnimationType' in data) || (data.lastAnimationType is string && data.lastAnimationType.size() <= 32)) &&
         data.version is int && data.version >= 0 &&
@@ -373,12 +384,21 @@ service cloud.firestore {
 
     function isValidBroadcastSettings(data) {
       return data.keys().hasAll(['layoutMode', 'activeOverlayGraphic', 'showSponsorBanner', 'updatedAt']) &&
-        data.keys().hasOnly(['layoutMode', 'activeOverlayGraphic', 'showSponsorBanner', 'manualAnimationEventId', 'manualAnimationType', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'layoutMode', 'activeOverlayGraphic', 'showSponsorBanner', 'overlayTheme',
+          'manualAnimationEventId', 'manualAnimationType',
+          'spotlightPlayerId', 'spotlightTeamId', 'spotlightBatter2Id',
+          'updatedAt'
+        ]) &&
         data.layoutMode in ['16:9', 'LOWER_THIRD', '9:16'] &&
-        data.activeOverlayGraphic in ['NONE', 'MATCH_INTRO', 'TOSS', 'OVER_COMPLETE', 'INNINGS_BREAK', 'RESULT', 'POTM'] &&
+        data.activeOverlayGraphic in ['NONE', 'MATCH_INTRO', 'TOSS', 'OVER_COMPLETE', 'INNINGS_BREAK', 'RESULT', 'POTM', 'PLAYER_CARD', 'BOWLER_CARD', 'PARTNERSHIP', 'SQUAD_LIST'] &&
         data.showSponsorBanner is bool &&
+        (!('overlayTheme' in data) || data.overlayTheme in ['vcl-pro', 'ipl-gold', 'glass-broadcast', 'esports-slate', 'bengal-tiger', 'obsidian-rose', 'royal-emerald', 'arctic-glass', 'copper-stadium', 'midnight-sapphire']) &&
         (!('manualAnimationEventId' in data) || (data.manualAnimationEventId is string && data.manualAnimationEventId.size() <= 128)) &&
-        (!('manualAnimationType' in data) || data.manualAnimationType in ['FOUR', 'SIX', 'WICKET', 'OVER_COMPLETE']) &&
+        (!('manualAnimationType' in data) || data.manualAnimationType in ['FOUR', 'SIX', 'NO_BALL', 'WICKET', 'OVER_COMPLETE', 'NEW_BATTER', 'NEW_BOWLER', 'INNINGS_BREAK']) &&
+        (!('spotlightPlayerId' in data) || (data.spotlightPlayerId is string && data.spotlightPlayerId.size() <= 128)) &&
+        (!('spotlightTeamId' in data) || (data.spotlightTeamId is string && data.spotlightTeamId.size() <= 128)) &&
+        (!('spotlightBatter2Id' in data) || (data.spotlightBatter2Id is string && data.spotlightBatter2Id.size() <= 128)) &&
         data.updatedAt is timestamp;
     }
 

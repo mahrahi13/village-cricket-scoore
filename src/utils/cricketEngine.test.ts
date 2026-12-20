@@ -570,3 +570,85 @@ test('UNDO, EDIT_LAST_BALL, and duplicate eventId idempotency produce collision-
   assert.equal(afterUndoAndReplacement.auditHistory[3].action, 'UNDO');
   assert.equal(afterUndoAndReplacement.auditHistory[3].affectedEventId, 'evt-b');
 });
+
+test('currentOverBalls resets cleanly on over completion and new bowler, preserves lastCompletedOver snapshot, and emits NEW_BOWLER/NEW_BATTER', () => {
+  const duringOver = replayScoringHistory(baseConfig, [
+    ball('o1-1', { runsBat: 4 }),
+    ball('o1-2', { extraType: 'WIDE', extraRuns: 0 }),
+    ball('o1-3', { runsBat: 1 }),
+  ]);
+  assert.deepEqual(duringOver.currentOverBalls, ['4', 'Wd', '1']);
+  assert.equal(duringOver.lastCompletedOverBalls, undefined);
+
+  const overComplete = replayScoringHistory(baseConfig, [
+    ball('o1-1', { runsBat: 4 }),
+    ball('o1-2', { extraType: 'WIDE', extraRuns: 0 }),
+    ball('o1-3', { runsBat: 1 }),
+    ball('o1-4', { runsBat: 0 }),
+    ball('o1-5', { runsBat: 6 }),
+    ball('o1-6', { runsBat: 2 }),
+    ball('o1-7', { isWicket: true, dismissalType: 'Bowled', nextBatterId: 'p3', nextBatterName: 'Mahmudul' }),
+  ]);
+  assert.deepEqual(overComplete.currentOverBalls, []);
+  assert.deepEqual(overComplete.lastCompletedOverBalls, ['4', 'Wd', '1', '0', '6', '2', 'W']);
+  assert.equal(overComplete.lastCompletedOverBowler, 'Shakil Mia');
+  assert.equal(overComplete.lastCompletedOverRuns, 14);
+  assert.equal(overComplete.lastCompletedOverWickets, 1);
+  assert.equal(overComplete.needsNewBowler, true);
+
+  const afterNewBowler = replayScoringHistory(baseConfig, [
+    ball('o1-1', { runsBat: 4 }),
+    ball('o1-2', { extraType: 'WIDE', extraRuns: 0 }),
+    ball('o1-3', { runsBat: 1 }),
+    ball('o1-4', { runsBat: 0 }),
+    ball('o1-5', { runsBat: 6 }),
+    ball('o1-6', { runsBat: 2 }),
+    ball('o1-7', { isWicket: true, dismissalType: 'Bowled', nextBatterId: 'p3', nextBatterName: 'Mahmudul' }),
+    {
+      eventId: 'chg-b2-fresh',
+      type: 'CHANGE_BOWLER',
+      bowlerId: 'b2',
+      bowlerName: 'Taskin Hasan',
+      clientTimestamp: '2026-12-10T10:02:00Z',
+    },
+  ]);
+  assert.deepEqual(afterNewBowler.currentOverBalls, []);
+  assert.equal(afterNewBowler.lastAnimation?.type, 'NEW_BOWLER');
+
+  const afterNewBatter = replayScoringHistory(baseConfig, [
+    ball('o1-1', { runsBat: 0 }),
+    {
+      eventId: 'chg-bat-fresh',
+      type: 'CHANGE_STRIKER',
+      batterId: 'p9',
+      batterName: 'Litton Das',
+      clientTimestamp: '2026-12-10T10:02:10Z',
+    },
+  ]);
+  assert.equal(afterNewBatter.lastAnimation?.type, 'NEW_BATTER');
+
+  const afterManualEndOver = replayScoringHistory(baseConfig, [
+    ball('m-1', { runsBat: 2 }),
+    ball('m-2', { isWicket: true, dismissalType: 'Caught', nextBatterId: 'p4', nextBatterName: 'Mushfiq' }),
+    { eventId: 'end-ov-1', type: 'END_OVER', clientTimestamp: '2026-12-10T10:02:20Z' },
+  ]);
+  assert.deepEqual(afterManualEndOver.currentOverBalls, []);
+  assert.deepEqual(afterManualEndOver.lastCompletedOverBalls, ['2', 'W']);
+  assert.equal(afterManualEndOver.lastCompletedOverBowler, 'Shakil Mia');
+  assert.equal(afterManualEndOver.lastCompletedOverRuns, 2);
+  assert.equal(afterManualEndOver.lastCompletedOverWickets, 1);
+  assert.equal(afterManualEndOver.lastAnimation?.type, 'OVER_COMPLETE');
+});
+
+test('emits NO_BALL animation for no-ball deliveries while prioritizing FOUR/SIX celebrations off the bat', () => {
+  const nbDot = replayScoringHistory(baseConfig, [
+    ball('nb-dot', { extraType: 'NO_BALL', extraRuns: 0, runsBat: 0 }),
+  ]);
+  assert.equal(nbDot.lastAnimation?.type, 'NO_BALL');
+
+  const nbSix = replayScoringHistory(baseConfig, [
+    ball('nb-six', { extraType: 'NO_BALL', extraRuns: 0, runsBat: 6 }),
+  ]);
+  assert.equal(nbSix.lastAnimation?.type, 'SIX');
+});
+

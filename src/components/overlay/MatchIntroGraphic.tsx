@@ -1,106 +1,131 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Calendar, MapPin } from 'lucide-react';
-import { TeamCrest } from '../VclLogo';
 import { OverlayRenderData } from './overlayUtils';
+import { resolveOverlayTheme } from './overlayThemes';
+import { BroadcastAccentSweep, HdTeamEmblem } from './HdOverlayPrimitives';
 
 export const MatchIntroGraphic: React.FC<{ data: OverlayRenderData }> = ({ data }) => {
-  const { match, tournament, teamA, teamB } = data;
+  const { match, tournament, teamA, teamB, settings } = data;
+  const theme = resolveOverlayTheme(settings.overlayTheme);
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [tournament?.logoUrl]);
 
   return (
     <motion.div
       data-testid="graphic-match-intro"
-      initial={{ opacity: 0, scale: 0.94, y: 24 }}
+      data-theme={theme.id}
+      initial={{ opacity: 0, scale: 0.94, y: 28 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96, y: 18 }}
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-      className="w-full max-w-[1040px] mx-auto rounded-3xl bg-[#071426]/95 border-2 border-[#00D9FF]/50 shadow-[0_30px_80px_rgba(0,0,0,0.75)] overflow-hidden"
+      className={`w-full max-w-[1220px] mx-auto ${theme.shapeClass} ${theme.shellClass} overflow-hidden`}
     >
-      <div className="px-8 py-4 bg-[#0D213B] border-b border-white/10 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          {tournament?.logoUrl && (
+      <BroadcastAccentSweep gradient={theme.accentLineStyle} heightClass="h-[6px]" />
+
+      <div
+        className={`px-9 py-4 ${theme.headerBarClass} flex items-center justify-between gap-4`}
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          {tournament?.logoUrl && !logoFailed && (
             <img
               src={tournament.logoUrl}
               alt={tournament.name}
-              className="w-8 h-8 rounded object-cover border border-white/20"
+              referrerPolicy="no-referrer"
+              decoding="async"
+              onError={() => setLogoFailed(true)}
+              className="w-10 h-10 rounded-lg object-cover border border-white/25 shrink-0"
             />
           )}
-          <span className="font-display text-lg font-bold tracking-wide text-[#00D9FF] uppercase">
+          <span
+            style={{ color: theme.primaryAccent }}
+            className="font-display text-2xl font-extrabold tracking-wide uppercase truncate"
+          >
             {tournament?.name ?? 'VILLAGE CRICKET LIVE'}
           </span>
         </div>
-        <span className="font-mono-tabular text-sm font-bold text-[#FF8A24] uppercase tracking-wider">
-          MATCH INTRODUCTION · {match.matchNumber}
+        <span
+          style={{ color: theme.secondaryAccent }}
+          className="font-mono-tabular text-base font-extrabold uppercase tracking-wider shrink-0"
+        >
+          MATCH INTRO · {match.matchNumber}
         </span>
       </div>
 
-      <div className="p-8 sm:p-10 space-y-8">
-        <div className="grid grid-cols-11 items-center gap-4">
+      <div className="p-10 space-y-8">
+        <div className="grid grid-cols-11 items-center gap-6">
           {/* Team A */}
-          <div className="col-span-5 flex flex-col items-center text-center gap-3 p-5 rounded-2xl bg-[#10233D]/80 border border-white/10">
-            {teamA && (
-              <TeamCrest
-                shortCode={teamA.shortCode}
-                primaryColor={teamA.primaryColor}
-                secondaryColor={teamA.secondaryColor}
-                logoUrl={teamA.logoUrl}
-                size="lg"
-              />
-            )}
+          <motion.div
+            initial={{ opacity: 0, x: -24 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.38, delay: 0.08 }}
+            className={`col-span-5 flex flex-col items-center text-center gap-4 p-7 rounded-2xl ${theme.insetPanelClass}`}
+          >
+            <HdTeamEmblem team={teamA} fallbackCode="TMA" size="xl" />
             <div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+              <h2 className={`font-display text-4xl font-extrabold ${theme.titleTextClass}`}>
                 {teamA?.name ?? 'Team A'}
               </h2>
-              <p className="text-xs text-slate-300 mt-1">
-                Captain: {teamA?.captainName ?? 'TBA'} · {teamA?.district ?? ''}
+              <p className={`text-base font-medium mt-1.5 ${theme.mutedTextClass}`}>
+                Captain: {teamA?.captainName ?? 'TBA'}
+                {teamA?.district ? ` · ${teamA.district}` : ''}
               </p>
             </div>
-          </div>
+          </motion.div>
 
           {/* VS */}
           <div className="col-span-1 flex items-center justify-center">
-            <span className="font-display text-3xl font-black text-[#FF8A24] tracking-wider">
+            <span
+              style={{ color: theme.secondaryAccent }}
+              className="font-display text-5xl font-extrabold tracking-wider"
+            >
               VS
             </span>
           </div>
 
           {/* Team B */}
-          <div className="col-span-5 flex flex-col items-center text-center gap-3 p-5 rounded-2xl bg-[#10233D]/80 border border-white/10">
-            {teamB && (
-              <TeamCrest
-                shortCode={teamB.shortCode}
-                primaryColor={teamB.primaryColor}
-                secondaryColor={teamB.secondaryColor}
-                logoUrl={teamB.logoUrl}
-                size="lg"
-              />
-            )}
+          <motion.div
+            initial={{ opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.38, delay: 0.08 }}
+            className={`col-span-5 flex flex-col items-center text-center gap-4 p-7 rounded-2xl ${theme.insetPanelClass}`}
+          >
+            <HdTeamEmblem team={teamB} fallbackCode="TMB" size="xl" />
             <div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+              <h2 className={`font-display text-4xl font-extrabold ${theme.titleTextClass}`}>
                 {teamB?.name ?? 'Team B'}
               </h2>
-              <p className="text-xs text-slate-300 mt-1">
-                Captain: {teamB?.captainName ?? 'TBA'} · {teamB?.district ?? ''}
+              <p className={`text-base font-medium mt-1.5 ${theme.mutedTextClass}`}>
+                Captain: {teamB?.captainName ?? 'TBA'}
+                {teamB?.district ? ` · ${teamB.district}` : ''}
               </p>
             </div>
-          </div>
+          </motion.div>
         </div>
 
         {/* Venue & Format Footer */}
-        <div className="pt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-4 text-sm text-slate-200">
-          <div className="flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-[#00D9FF]" />
+        <div
+          className={`pt-6 border-t ${theme.dividerClass} flex flex-wrap items-center justify-between gap-4 text-lg font-semibold ${theme.mutedTextClass}`}
+        >
+          <div className="flex items-center gap-2.5">
+            <MapPin style={{ color: theme.primaryAccent }} className="w-5 h-5" />
             <span>{match.venue}</span>
           </div>
-          <div className="flex items-center gap-2 font-mono-tabular text-[#00D9FF] font-semibold">
+          <div
+            style={{ color: theme.primaryAccent }}
+            className="flex items-center gap-2.5 font-mono-tabular font-extrabold"
+          >
             <span>{match.format}</span>
             <span aria-hidden="true">·</span>
             <span>{match.overs} Overs</span>
             <span aria-hidden="true">·</span>
             <span>{match.ballType}</span>
           </div>
-          <div className="flex items-center gap-2 text-slate-300">
-            <Calendar className="w-4 h-4 text-[#FF8A24]" />
+          <div className="flex items-center gap-2.5">
+            <Calendar style={{ color: theme.secondaryAccent }} className="w-5 h-5" />
             <span>{match.scheduledAt}</span>
           </div>
         </div>

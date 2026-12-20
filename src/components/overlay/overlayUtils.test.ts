@@ -107,6 +107,7 @@ describe('overlayUtils', () => {
     const { getBallBadgeTone, normalizeAnimationType } = await import('./overlayUtils');
     assert.equal(normalizeAnimationType('FOUR'), 'FOUR');
     assert.equal(normalizeAnimationType('SIX'), 'SIX');
+    assert.equal(normalizeAnimationType('NO_BALL'), 'NO_BALL');
     assert.equal(normalizeAnimationType('WICKET'), 'WICKET');
     assert.equal(normalizeAnimationType('OVER_COMPLETE'), 'OVER_COMPLETE');
     assert.equal(normalizeAnimationType('UNKNOWN'), undefined);
@@ -143,6 +144,7 @@ describe('overlayUtils', () => {
       'TossResultGraphic',
       'FourAnimationGraphic',
       'SixAnimationGraphic',
+      'NoBallAnimationGraphic',
       'WicketAnimationGraphic',
       'OverCompleteGraphic',
       'InningsBreakGraphic',
@@ -152,8 +154,152 @@ describe('overlayUtils', () => {
       assert.ok(overlayPageSrc.includes(comp), `ObsOverlayPage must render ${comp}`);
     }
 
+    assert.match(overlayPageSrc, /activeAlert=\{activeAlert\}/);
+    for (const sbFile of [
+      'src/components/overlay/MainScoreboardGraphic.tsx',
+      'src/components/overlay/CompactLowerThirdGraphic.tsx',
+      'src/components/overlay/VerticalScoreboardGraphic.tsx',
+    ]) {
+      const sbSrc = fs.readFileSync(path.resolve(process.cwd(), sbFile), 'utf8');
+      assert.ok(sbSrc.includes('ScoreboardEventWave'), `${sbFile} must render ScoreboardEventWave`);
+      assert.ok(sbSrc.includes('ScoreboardEventRibbon'), `${sbFile} must render ScoreboardEventRibbon`);
+    }
+
     // Broadcast control restricted from public viewers
     assert.match(broadcastCtrlSrc, /const canControlBroadcast = session\?\.role === 'ADMIN' \|\| session\?\.role === 'SCORER'/);
     assert.match(broadcastCtrlSrc, /if \(!canControlBroadcast\) \{\s*return null;/);
+
+    // HD OBS scaling fix & theme query param support
+    assert.match(overlayPageSrc, /isExact1to1/);
+    assert.match(overlayPageSrc, /geometricPrecision/);
+    assert.match(overlayPageSrc, /get\('theme'\)/);
+    assert.match(broadcastCtrlSrc, /obs-hd-guide/);
+    assert.match(broadcastCtrlSrc, /theme-btn-/);
+  });
+
+  it('provides 10 distinct HD broadcast overlay themes with normalization and ball badge tones', async () => {
+    const {
+      DEFAULT_OVERLAY_THEME,
+      OVERLAY_THEME_LIST,
+      getThemedBallBadgeTone,
+      normalizeOverlayThemeId,
+      resolveOverlayTheme,
+    } = await import('./overlayThemes');
+
+    assert.equal(DEFAULT_OVERLAY_THEME, 'vcl-pro');
+    assert.equal(OVERLAY_THEME_LIST.length, 10);
+    assert.deepEqual(
+      OVERLAY_THEME_LIST.map((t) => t.id),
+      [
+        'vcl-pro',
+        'ipl-gold',
+        'glass-broadcast',
+        'esports-slate',
+        'bengal-tiger',
+        'obsidian-rose',
+        'royal-emerald',
+        'arctic-glass',
+        'copper-stadium',
+        'midnight-sapphire',
+      ]
+    );
+
+    assert.equal(normalizeOverlayThemeId('ipl-gold'), 'ipl-gold');
+    assert.equal(normalizeOverlayThemeId('glass-broadcast'), 'glass-broadcast');
+    assert.equal(normalizeOverlayThemeId('obsidian-rose'), 'obsidian-rose');
+    assert.equal(normalizeOverlayThemeId('midnight-sapphire'), 'midnight-sapphire');
+    assert.equal(normalizeOverlayThemeId('unknown-theme'), null);
+    assert.equal(resolveOverlayTheme('unknown-theme').id, 'vcl-pro');
+
+    const lightTheme = resolveOverlayTheme('glass-broadcast');
+    assert.equal(lightTheme.isLight, true);
+    const arcticTheme = resolveOverlayTheme('arctic-glass');
+    assert.equal(arcticTheme.isLight, true);
+    const goldTheme = resolveOverlayTheme('ipl-gold');
+    assert.equal(getThemedBallBadgeTone('4', goldTheme), goldTheme.ballFourClass);
+    assert.equal(getThemedBallBadgeTone('6', goldTheme), goldTheme.ballSixClass);
+    assert.equal(getThemedBallBadgeTone('W', goldTheme), goldTheme.ballWicketClass);
+    assert.equal(getThemedBallBadgeTone('1Wd', goldTheme), goldTheme.ballExtraClass);
+    assert.equal(getThemedBallBadgeTone('1', goldTheme), goldTheme.ballDefaultClass);
+  });
+
+  it('resets current-over ball strip at completed over boundary and resolves completed over summary', async () => {
+    const {
+      extractCurrentOverBalls,
+      extractCompletedOverSummary,
+      normalizeAnimationType,
+    } = await import('./overlayUtils');
+
+    // Explicit currentOverBalls array wins
+    assert.deepEqual(
+      extractCurrentOverBalls({ ...SAMPLE_SCORE, currentOverBalls: ['0', '4'] }),
+      ['0', '4']
+    );
+    assert.deepEqual(
+      extractCurrentOverBalls({ ...SAMPLE_SCORE, currentOverBalls: [] }),
+      []
+    );
+
+    // Backward-compatible fallback: legalBalls=48 (8.0) returns empty fresh strip
+    assert.deepEqual(
+      extractCurrentOverBalls({ ...SAMPLE_SCORE, legalBalls: 48, currentOverBalls: undefined }),
+      []
+    );
+
+    // Backward-compatible fallback mid-over includes non-legal extras belonging to current over
+    assert.deepEqual(
+      extractCurrentOverBalls({
+        ...SAMPLE_SCORE,
+        legalBalls: 2,
+        recentBalls: ['4', '6', '1', '1Wd', '2'],
+        currentOverBalls: undefined,
+      }),
+      ['1', '1Wd', '2']
+    );
+
+    // Completed over summary uses snapshot when provided
+    const summary = extractCompletedOverSummary(
+      {
+        ...SAMPLE_SCORE,
+        lastCompletedOverBalls: ['0', '1', '4', 'W', '0', '2'],
+        lastCompletedOverBowler: 'Taskin Hasan',
+        lastCompletedOverRuns: 7,
+        lastCompletedOverWickets: 1,
+      },
+      SAMPLE_MATCH
+    );
+    assert.deepEqual(summary.balls, ['0', '1', '4', 'W', '0', '2']);
+    assert.equal(summary.bowlerName, 'Taskin Hasan');
+    assert.equal(summary.runs, 7);
+    assert.equal(summary.wickets, 1);
+
+    // Auto-summary animation types normalize cleanly
+    assert.equal(normalizeAnimationType('NEW_BATTER'), 'NEW_BATTER');
+    assert.equal(normalizeAnimationType('NEW_BOWLER'), 'NEW_BOWLER');
+    assert.equal(normalizeAnimationType('INNINGS_BREAK'), 'INNINGS_BREAK');
+  });
+
+  it('renders all 4 new spotlight & squad overlay graphics and supports pre-match readiness gate', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const overlayPageSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/ObsOverlayPage.tsx'),
+      'utf8'
+    );
+    for (const comp of [
+      'PlayerCardGraphic',
+      'BowlerCardGraphic',
+      'PartnershipCardGraphic',
+      'SquadListGraphic',
+    ]) {
+      assert.ok(overlayPageSrc.includes(comp), `ObsOverlayPage must render ${comp}`);
+    }
+
+    const { evaluatePreMatchReadiness } = await import('../../utils/managementHelpers');
+    assert.equal(evaluatePreMatchReadiness(1, 2, 'team-a', 'BAT').readyToGoLive, false);
+    assert.equal(evaluatePreMatchReadiness(2, 2, undefined, undefined).squadsReady, true);
+    assert.equal(evaluatePreMatchReadiness(2, 2, undefined, undefined).readyToGoLive, false);
+    assert.equal(evaluatePreMatchReadiness(2, 2, 'team-a', 'BAT').readyToGoLive, true);
   });
 });
+

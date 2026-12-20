@@ -578,7 +578,7 @@ test('Phase 9 API security: security headers, rate limiting, NoSQL/prototype inj
       });
       assert.equal(unassignedRes.status, 403);
 
-      // 7. Assigned scorer can update broadcast settings including OVER_COMPLETE
+      // 7. Assigned scorer can update broadcast settings including OVER_COMPLETE and valid overlayTheme
       const okBroadcastRes = await fetch(`${baseUrl}/api/matches/m-101/validate-broadcast`, {
         method: 'POST',
         headers: {
@@ -590,9 +590,83 @@ test('Phase 9 API security: security headers, rate limiting, NoSQL/prototype inj
           layoutMode: '9:16',
           activeOverlayGraphic: 'OVER_COMPLETE',
           showSponsorBanner: false,
+          overlayTheme: 'ipl-gold',
         }),
       });
       assert.equal(okBroadcastRes.status, 200);
+      const okBroadcastBody = (await okBroadcastRes.json()) as {
+        overlayTheme?: string;
+        overlayPath?: string;
+      };
+      assert.equal(okBroadcastBody.overlayTheme, 'ipl-gold');
+      assert.match(okBroadcastBody.overlayPath ?? '', /theme=ipl-gold/);
+
+      // 7a. New premium HD theme obsidian-rose accepted
+      const roseBroadcastRes = await fetch(`${baseUrl}/api/matches/m-101/validate-broadcast`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer token-assigned-scorer',
+          'X-Firebase-AppCheck': 'valid-app-check',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          layoutMode: '16:9',
+          activeOverlayGraphic: 'NONE',
+          showSponsorBanner: true,
+          overlayTheme: 'obsidian-rose',
+        }),
+      });
+      assert.equal(roseBroadcastRes.status, 200);
+
+      // 7b. Invalid overlayTheme rejected with 400
+      const badThemeRes = await fetch(`${baseUrl}/api/matches/m-101/validate-broadcast`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer token-assigned-scorer',
+          'X-Firebase-AppCheck': 'valid-app-check',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          layoutMode: '16:9',
+          activeOverlayGraphic: 'NONE',
+          showSponsorBanner: true,
+          overlayTheme: 'neon-hack',
+        }),
+      });
+      assert.equal(badThemeRes.status, 400);
+
+      // 7c. Valid SQUAD_LIST + spotlightTeamId accepted; oversized spotlightPlayerId rejected with 400
+      const squadOkRes = await fetch(`${baseUrl}/api/matches/m-101/validate-broadcast`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer token-assigned-scorer',
+          'X-Firebase-AppCheck': 'valid-app-check',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          layoutMode: '16:9',
+          activeOverlayGraphic: 'SQUAD_LIST',
+          showSponsorBanner: false,
+          spotlightTeamId: 'team-a',
+        }),
+      });
+      assert.equal(squadOkRes.status, 200);
+
+      const badSpotlightRes = await fetch(`${baseUrl}/api/matches/m-101/validate-broadcast`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer token-assigned-scorer',
+          'X-Firebase-AppCheck': 'valid-app-check',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          layoutMode: '16:9',
+          activeOverlayGraphic: 'PLAYER_CARD',
+          showSponsorBanner: false,
+          spotlightPlayerId: 'p'.repeat(130),
+        }),
+      });
+      assert.equal(badSpotlightRes.status, 400);
 
       // 8. Structured audit logs captured security events without leaking tokens
       assert.ok(auditEvents.some((e) => e.outcome === 'RATE_LIMITED'));
@@ -601,6 +675,85 @@ test('Phase 9 API security: security headers, rate limiting, NoSQL/prototype inj
       const serializedLogs = JSON.stringify(auditEvents);
       assert.equal(serializedLogs.includes('token-assigned-scorer'), false);
       assert.equal(serializedLogs.includes('valid-app-check'), false);
+    }
+  );
+});
+
+test('Cloud Run scoring endpoint falls back cleanly when beginTransaction returns 403 and flags restError on commit failure', async () => {
+  await withServer(
+    {
+      tokens: {
+        'token-scorer-1': {
+          uid: 'uid-scorer-1',
+          email: 'scorer@vcl-cricket.bd',
+          email_verified: true,
+        },
+      },
+      fetchHandler: async (url, init) => {
+        if (url.endsWith(':beginTransaction') && init?.method === 'POST') {
+          return new Response(JSON.stringify({ error: { message: 'Permission denied' } }), {
+            status: 403,
+          });
+        }
+        if (url.includes('/events/evt-tx-fallback')) {
+          return new Response(JSON.stringify({}), { status: 404 });
+        }
+        if (url.includes('/events/evt-commit-fail')) {
+          return new Response(JSON.stringify({}), { status: 404 });
+        }
+        if (url.endsWith(':commit') && init?.method === 'POST') {
+          const bodyStr = String(init.body || '');
+          if (bodyStr.includes('evt-commit-fail')) {
+            return new Response(JSON.stringify({ error: { message: 'REST auth denied' } }), {
+              status: 403,
+            });
+          }
+          return new Response(JSON.stringify({ writeResults: [{}] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      },
+    },
+    async (baseUrl) => {
+      const okRes = await fetch(`${baseUrl}/api/matches/m-101/score-events`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer token-scorer-1',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          eventId: 'evt-tx-fallback',
+          type: 'BALL',
+          runsBat: 4,
+          extraType: 'NONE',
+          extraRuns: 0,
+          isWicket: false,
+          clientTimestamp: '2026-12-20T12:00:00Z',
+        }),
+      });
+      assert.equal(okRes.status, 201);
+      const okBody = (await okRes.json()) as { ok: boolean; transactionUsed: boolean };
+      assert.equal(okBody.ok, true);
+      assert.equal(okBody.transactionUsed, false);
+
+      const failRes = await fetch(`${baseUrl}/api/matches/m-101/score-events`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer token-scorer-1',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          eventId: 'evt-commit-fail',
+          type: 'BALL',
+          runsBat: 1,
+          extraType: 'NONE',
+          extraRuns: 0,
+          isWicket: false,
+          clientTimestamp: '2026-12-20T12:00:01Z',
+        }),
+      });
+      assert.equal(failRes.status, 403);
+      const failBody = (await failRes.json()) as { restError?: boolean };
+      assert.equal(failBody.restError, true);
     }
   );
 });

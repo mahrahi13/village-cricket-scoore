@@ -11,6 +11,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -88,6 +89,14 @@ export interface LiveScoreStateDoc {
   bowlerRuns?: number;
   bowlerWickets?: number;
   recentBalls: string[];
+  currentOverBalls?: string[];
+  lastCompletedOverBalls?: string[];
+  lastCompletedOverBowler?: string;
+  lastCompletedOverRuns?: number;
+  lastCompletedOverWickets?: number;
+  strikerId?: string;
+  nonStrikerId?: string;
+  bowlerId?: string;
   lastAnimationEventId?: string;
   lastAnimationType?: string;
   version: number;
@@ -100,16 +109,44 @@ export type OverlayGraphicMode =
   | 'OVER_COMPLETE'
   | 'INNINGS_BREAK'
   | 'RESULT'
-  | 'POTM';
+  | 'POTM'
+  | 'PLAYER_CARD'
+  | 'BOWLER_CARD'
+  | 'PARTNERSHIP'
+  | 'SQUAD_LIST';
 
-export type OverlayManualAnimationType = 'FOUR' | 'SIX' | 'WICKET' | 'OVER_COMPLETE';
+export type OverlayManualAnimationType =
+  | 'FOUR'
+  | 'SIX'
+  | 'WICKET'
+  | 'NO_BALL'
+  | 'OVER_COMPLETE'
+  | 'NEW_BATTER'
+  | 'NEW_BOWLER'
+  | 'INNINGS_BREAK';
+
+export type OverlayThemeId =
+  | 'vcl-pro'
+  | 'ipl-gold'
+  | 'glass-broadcast'
+  | 'esports-slate'
+  | 'bengal-tiger'
+  | 'obsidian-rose'
+  | 'royal-emerald'
+  | 'arctic-glass'
+  | 'copper-stadium'
+  | 'midnight-sapphire';
 
 export interface BroadcastSettingsDoc {
   layoutMode: '16:9' | 'LOWER_THIRD' | '9:16';
   activeOverlayGraphic: OverlayGraphicMode;
   showSponsorBanner: boolean;
+  overlayTheme?: OverlayThemeId;
   manualAnimationEventId?: string;
   manualAnimationType?: OverlayManualAnimationType;
+  spotlightPlayerId?: string;
+  spotlightTeamId?: string;
+  spotlightBatter2Id?: string;
 }
 
 export function validateImageUploadFile(file: File): void {
@@ -965,61 +1002,235 @@ export interface DeliveryDoc {
   label: string;
 }
 
+const VALID_SCORE_STATE_STATUSES = new Set([
+  'UPCOMING',
+  'LIVE',
+  'INNINGS_BREAK',
+  'COMPLETED',
+]);
+
+export function buildSanitizedScoreStatePayload(
+  matchId: string,
+  state: LiveScoreStateDoc
+): Record<string, unknown> {
+  const clampInt = (val: number | undefined, min: number, max: number): number | undefined => {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+    const clamped = Math.max(min, Math.min(max, Math.round(val)));
+    return clamped === 0 ? 0 : clamped;
+  };
+  const safeId = (val: unknown): string | undefined => {
+    if (typeof val !== 'string') return undefined;
+    const trimmed = val.trim();
+    return /^[a-zA-Z0-9_-]{1,128}$/.test(trimmed) ? trimmed : undefined;
+  };
+  const safeStr = (val: unknown, maxLen: number): string | undefined => {
+    if (typeof val !== 'string') return undefined;
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed.slice(0, maxLen) : undefined;
+  };
+  const sanitizeBallList = (arr: unknown, maxItems: number): string[] =>
+    Array.isArray(arr)
+      ? arr
+          .slice(-maxItems)
+          .map((b) => String(b ?? '').trim().slice(0, 12))
+          .filter((b) => b.length > 0)
+      : [];
+
+  const safeStatus =
+    typeof state.status === 'string' && VALID_SCORE_STATE_STATUSES.has(state.status)
+      ? state.status
+      : 'LIVE';
+  const rawCrr =
+    typeof state.currentRunRate === 'number' && Number.isFinite(state.currentRunRate)
+      ? Math.max(0, state.currentRunRate)
+      : 0;
+  const safeCrr = rawCrr === 0 ? 0 : rawCrr;
+  const safeOvers = safeStr(state.oversDisplay, 16) ?? '0.0';
+  const safeVersion = clampInt(state.version, 0, 1_000_000_000) ?? 0;
+
+  const payload: Record<string, unknown> = {
+    matchId,
+    status: safeStatus,
+    inningsNumber: state.inningsNumber === 2 ? 2 : 1,
+    runs: clampInt(state.runs, 0, 2000) ?? 0,
+    wickets: clampInt(state.wickets, 0, 10) ?? 0,
+    legalBalls: clampInt(state.legalBalls, 0, 600) ?? 0,
+    oversDisplay: safeOvers,
+    currentRunRate: safeCrr,
+    recentBalls: sanitizeBallList(state.recentBalls, 12),
+    version: safeVersion,
+  };
+
+  const oversPerInnings = clampInt(state.oversPerInnings, 1, 50);
+  if (oversPerInnings !== undefined) payload.oversPerInnings = oversPerInnings;
+
+  const validBattingTeamId = safeId(state.battingTeamId);
+  if (validBattingTeamId) payload.battingTeamId = validBattingTeamId;
+
+  const targetRuns = clampInt(state.targetRuns, 1, 2000);
+  if (targetRuns !== undefined) payload.targetRuns = targetRuns;
+
+  if (typeof state.requiredRunRate === 'number' && Number.isFinite(state.requiredRunRate)) {
+    const rrr = Math.max(0, state.requiredRunRate);
+    payload.requiredRunRate = rrr === 0 ? 0 : rrr;
+  }
+
+  const partnershipRuns = clampInt(state.partnershipRuns, 0, 2000);
+  if (partnershipRuns !== undefined) payload.partnershipRuns = partnershipRuns;
+  const partnershipBalls = clampInt(state.partnershipBalls, 0, 600);
+  if (partnershipBalls !== undefined) payload.partnershipBalls = partnershipBalls;
+
+  const strikerName = safeStr(state.strikerName, 80);
+  if (strikerName) payload.strikerName = strikerName;
+  const strikerRuns = clampInt(state.strikerRuns, 0, 1000);
+  if (strikerRuns !== undefined) payload.strikerRuns = strikerRuns;
+  const strikerBalls = clampInt(state.strikerBalls, 0, 600);
+  if (strikerBalls !== undefined) payload.strikerBalls = strikerBalls;
+  const strikerFours = clampInt(state.strikerFours, 0, 200);
+  if (strikerFours !== undefined) payload.strikerFours = strikerFours;
+  const strikerSixes = clampInt(state.strikerSixes, 0, 200);
+  if (strikerSixes !== undefined) payload.strikerSixes = strikerSixes;
+
+  const nonStrikerName = safeStr(state.nonStrikerName, 80);
+  if (nonStrikerName) payload.nonStrikerName = nonStrikerName;
+  const nonStrikerRuns = clampInt(state.nonStrikerRuns, 0, 1000);
+  if (nonStrikerRuns !== undefined) payload.nonStrikerRuns = nonStrikerRuns;
+  const nonStrikerBalls = clampInt(state.nonStrikerBalls, 0, 600);
+  if (nonStrikerBalls !== undefined) payload.nonStrikerBalls = nonStrikerBalls;
+  const nonStrikerFours = clampInt(state.nonStrikerFours, 0, 200);
+  if (nonStrikerFours !== undefined) payload.nonStrikerFours = nonStrikerFours;
+  const nonStrikerSixes = clampInt(state.nonStrikerSixes, 0, 200);
+  if (nonStrikerSixes !== undefined) payload.nonStrikerSixes = nonStrikerSixes;
+
+  const bowlerName = safeStr(state.bowlerName, 80);
+  if (bowlerName) payload.bowlerName = bowlerName;
+  const bowlerOvers = safeStr(state.bowlerOvers, 16);
+  if (bowlerOvers) payload.bowlerOvers = bowlerOvers;
+  const bowlerMaidens = clampInt(state.bowlerMaidens, 0, 100);
+  if (bowlerMaidens !== undefined) payload.bowlerMaidens = bowlerMaidens;
+  const bowlerRuns = clampInt(state.bowlerRuns, 0, 500);
+  if (bowlerRuns !== undefined) payload.bowlerRuns = bowlerRuns;
+  const bowlerWickets = clampInt(state.bowlerWickets, 0, 10);
+  if (bowlerWickets !== undefined) payload.bowlerWickets = bowlerWickets;
+
+  if (Array.isArray(state.currentOverBalls)) {
+    payload.currentOverBalls = sanitizeBallList(state.currentOverBalls, 16);
+  }
+  const cleanCompletedBalls = sanitizeBallList(state.lastCompletedOverBalls, 16);
+  if (cleanCompletedBalls.length > 0) {
+    payload.lastCompletedOverBalls = cleanCompletedBalls;
+  }
+  const lastCompletedOverBowler = safeStr(state.lastCompletedOverBowler, 80);
+  if (lastCompletedOverBowler) {
+    payload.lastCompletedOverBowler = lastCompletedOverBowler;
+  }
+  const lastOverRuns = clampInt(state.lastCompletedOverRuns, 0, 200);
+  if (lastOverRuns !== undefined) payload.lastCompletedOverRuns = lastOverRuns;
+  const lastOverWickets = clampInt(state.lastCompletedOverWickets, 0, 10);
+  if (lastOverWickets !== undefined) payload.lastCompletedOverWickets = lastOverWickets;
+
+  const strikerId = safeStr(state.strikerId, 128);
+  if (strikerId) payload.strikerId = strikerId;
+  const nonStrikerId = safeStr(state.nonStrikerId, 128);
+  if (nonStrikerId) payload.nonStrikerId = nonStrikerId;
+  const bowlerId = safeStr(state.bowlerId, 128);
+  if (bowlerId) payload.bowlerId = bowlerId;
+  const lastAnimationEventId = safeStr(state.lastAnimationEventId, 128);
+  if (lastAnimationEventId) payload.lastAnimationEventId = lastAnimationEventId;
+  const lastAnimationType = safeStr(state.lastAnimationType, 32);
+  if (lastAnimationType) payload.lastAnimationType = lastAnimationType;
+
+  return payload;
+}
+
 export async function publishLiveScoreState(
   matchId: string,
   state: LiveScoreStateDoc,
   resultSummary?: string
 ): Promise<void> {
-  const uid = auth.currentUser?.uid;
-  if (!uid) throw new Error('Authentication required.');
+  const user = auth.currentUser;
+  if (!user?.uid) throw new Error('Authentication required.');
+
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(matchId)) {
+    throw new Error(`Invalid matchId for score_state publish: ${matchId}`);
+  }
 
   const exists = await matchExistsInFirestore(matchId);
   if (!exists) {
     return;
   }
 
-  const payload: Record<string, unknown> = {
-    matchId: state.matchId,
-    status: state.status,
-    inningsNumber: state.inningsNumber,
-    runs: state.runs,
-    wickets: state.wickets,
-    legalBalls: state.legalBalls,
-    oversDisplay: state.oversDisplay,
-    currentRunRate: state.currentRunRate,
-    recentBalls: state.recentBalls.slice(-12),
-    version: state.version,
-    updatedAt: serverTimestamp(),
-  };
-
-  if (state.oversPerInnings !== undefined) payload.oversPerInnings = state.oversPerInnings;
-  if (state.battingTeamId) payload.battingTeamId = state.battingTeamId;
-  if (state.targetRuns !== undefined) payload.targetRuns = state.targetRuns;
-  if (state.requiredRunRate !== undefined) payload.requiredRunRate = state.requiredRunRate;
-  if (state.partnershipRuns !== undefined) payload.partnershipRuns = state.partnershipRuns;
-  if (state.partnershipBalls !== undefined) payload.partnershipBalls = state.partnershipBalls;
-  if (state.strikerName) payload.strikerName = state.strikerName.slice(0, 80);
-  if (state.strikerRuns !== undefined) payload.strikerRuns = state.strikerRuns;
-  if (state.strikerBalls !== undefined) payload.strikerBalls = state.strikerBalls;
-  if (state.strikerFours !== undefined) payload.strikerFours = state.strikerFours;
-  if (state.strikerSixes !== undefined) payload.strikerSixes = state.strikerSixes;
-  if (state.nonStrikerName) payload.nonStrikerName = state.nonStrikerName.slice(0, 80);
-  if (state.nonStrikerRuns !== undefined) payload.nonStrikerRuns = state.nonStrikerRuns;
-  if (state.nonStrikerBalls !== undefined) payload.nonStrikerBalls = state.nonStrikerBalls;
-  if (state.nonStrikerFours !== undefined) payload.nonStrikerFours = state.nonStrikerFours;
-  if (state.nonStrikerSixes !== undefined) payload.nonStrikerSixes = state.nonStrikerSixes;
-  if (state.bowlerName) payload.bowlerName = state.bowlerName.slice(0, 80);
-  if (state.bowlerOvers) payload.bowlerOvers = state.bowlerOvers.slice(0, 16);
-  if (state.bowlerMaidens !== undefined) payload.bowlerMaidens = state.bowlerMaidens;
-  if (state.bowlerRuns !== undefined) payload.bowlerRuns = state.bowlerRuns;
-  if (state.bowlerWickets !== undefined) payload.bowlerWickets = state.bowlerWickets;
-  if (state.lastAnimationEventId) payload.lastAnimationEventId = state.lastAnimationEventId;
-  if (state.lastAnimationType) payload.lastAnimationType = state.lastAnimationType;
+  const sanitized = buildSanitizedScoreStatePayload(matchId, state);
+  const scoreStateRef = doc(db, 'matches', matchId, 'score_state', 'current');
 
   try {
-    await setDoc(doc(db, 'matches', matchId, 'score_state', 'current'), payload);
+    await setDoc(scoreStateRef, {
+      ...sanitized,
+      updatedAt: serverTimestamp(),
+    });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `matches/${matchId}/score_state/current`);
+    const errCode =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (errCode === 'permission-denied') {
+      try {
+        await user.getIdToken(true);
+        await setDoc(scoreStateRef, {
+          ...sanitized,
+          updatedAt: serverTimestamp(),
+        });
+        // Token refresh resolved permission denial
+      } catch (retryErr) {
+        const retryErrCode =
+          typeof retryErr === 'object' && retryErr !== null && 'code' in retryErr
+            ? String((retryErr as { code?: unknown }).code)
+            : '';
+        // Attempt validated core-only scoreboard write to isolate whether an extended field
+        // or an auth/rules/App Check issue caused the rejection.
+        const corePayload: Record<string, unknown> = {
+          matchId: sanitized.matchId,
+          status: sanitized.status,
+          inningsNumber: sanitized.inningsNumber,
+          runs: sanitized.runs,
+          wickets: sanitized.wickets,
+          legalBalls: sanitized.legalBalls,
+          oversDisplay: sanitized.oversDisplay,
+          currentRunRate: sanitized.currentRunRate,
+          recentBalls: sanitized.recentBalls,
+          version: sanitized.version,
+          updatedAt: serverTimestamp(),
+        };
+        if (sanitized.oversPerInnings !== undefined) {
+          corePayload.oversPerInnings = sanitized.oversPerInnings;
+        }
+        if (sanitized.battingTeamId !== undefined) {
+          corePayload.battingTeamId = sanitized.battingTeamId;
+        }
+        try {
+          await setDoc(scoreStateRef, corePayload);
+          console.warn(
+            'score_state/current full payload rejected (core scoreboard synced OK). Rejected payload:',
+            {
+              errCode: retryErrCode,
+              payload: sanitized,
+            }
+          );
+        } catch (coreErr) {
+          console.error('score_state/current rejected payload shape:', {
+            errCode: retryErrCode,
+            coreErrCode:
+              typeof coreErr === 'object' && coreErr !== null && 'code' in coreErr
+                ? String((coreErr as { code?: unknown }).code)
+                : '',
+            payload: sanitized,
+          });
+          handleFirestoreError(retryErr, OperationType.WRITE, `matches/${matchId}/score_state/current`);
+        }
+      }
+    } else {
+      handleFirestoreError(err, OperationType.WRITE, `matches/${matchId}/score_state/current`);
+    }
   }
 
   try {
@@ -1096,6 +1307,71 @@ export async function publishDeliveryDoc(
   }
 }
 
+export async function commitScoringEventTransaction(
+  matchId: string,
+  event: { eventId: string; type: string; clientTimestamp: string },
+  delivery?: DeliveryDoc
+): Promise<{ deduplicated: boolean }> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Authentication required.');
+
+  const mappedEventType =
+    event.type === 'EDIT_LAST_BALL'
+      ? 'EDIT_BALL'
+      : event.type === 'SWAP_STRIKE'
+        ? 'CHANGE_STRIKER'
+        : event.type;
+
+  const eventRef = doc(db, 'matches', matchId, 'events', event.eventId);
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const existingEvent = await tx.get(eventRef);
+      if (existingEvent.exists()) {
+        return { deduplicated: true };
+      }
+
+      if (delivery) {
+        const delRef = doc(db, 'matches', matchId, 'deliveries', delivery.deliveryId);
+        const existingDel = await tx.get(delRef);
+        if (!existingDel.exists()) {
+          tx.set(delRef, {
+            deliveryId: delivery.deliveryId,
+            eventId: delivery.eventId,
+            inningsNumber: delivery.inningsNumber,
+            overNumber: delivery.overNumber,
+            ballInOver: delivery.ballInOver,
+            strikerName: delivery.strikerName.slice(0, 80),
+            nonStrikerName: delivery.nonStrikerName.slice(0, 80),
+            bowlerName: delivery.bowlerName.slice(0, 80),
+            runsBat: delivery.runsBat,
+            extraType: delivery.extraType,
+            extraRuns: delivery.extraRuns,
+            isLegalDelivery: delivery.isLegalDelivery,
+            isWicket: delivery.isWicket,
+            ...(delivery.dismissalType ? { dismissalType: delivery.dismissalType.slice(0, 40) } : {}),
+            label: delivery.label.slice(0, 16),
+            actorUid: uid,
+            createdAt: serverTimestamp(),
+          });
+        }
+      }
+
+      tx.set(eventRef, {
+        eventId: event.eventId,
+        type: mappedEventType,
+        actorUid: uid,
+        clientTimestamp: event.clientTimestamp.slice(0, 64),
+        createdAt: serverTimestamp(),
+      });
+
+      return { deduplicated: false };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `matches/${matchId}/events/${event.eventId}`);
+  }
+}
+
 export async function updateBroadcastSettingsDoc(
   matchId: string,
   settings: BroadcastSettingsDoc
@@ -1109,11 +1385,35 @@ export async function updateBroadcastSettingsDoc(
     showSponsorBanner: settings.showSponsorBanner,
     updatedAt: serverTimestamp(),
   };
+  const validOverlayThemes = new Set<string>([
+    'vcl-pro',
+    'ipl-gold',
+    'glass-broadcast',
+    'esports-slate',
+    'bengal-tiger',
+    'obsidian-rose',
+    'royal-emerald',
+    'arctic-glass',
+    'copper-stadium',
+    'midnight-sapphire',
+  ]);
+  if (settings.overlayTheme && validOverlayThemes.has(settings.overlayTheme)) {
+    payload.overlayTheme = settings.overlayTheme;
+  }
   if (settings.manualAnimationEventId) {
     payload.manualAnimationEventId = settings.manualAnimationEventId.slice(0, 128);
   }
   if (settings.manualAnimationType) {
     payload.manualAnimationType = settings.manualAnimationType;
+  }
+  if (settings.spotlightPlayerId) {
+    payload.spotlightPlayerId = settings.spotlightPlayerId.slice(0, 128);
+  }
+  if (settings.spotlightTeamId) {
+    payload.spotlightTeamId = settings.spotlightTeamId.slice(0, 128);
+  }
+  if (settings.spotlightBatter2Id) {
+    payload.spotlightBatter2Id = settings.spotlightBatter2Id.slice(0, 128);
   }
   try {
     await setDoc(doc(db, 'matches', matchId, 'broadcast_settings', 'default'), payload);

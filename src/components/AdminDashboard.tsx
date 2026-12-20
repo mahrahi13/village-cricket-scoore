@@ -585,6 +585,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           defaultTournamentId={matchModal.defaultTournamentId}
           initialTab={matchModal.tab}
           canEditDetails={isAdmin}
+          onQuickAddPlayer={isAdmin ? (player) => onSavePlayer(player) : undefined}
           onClose={() => setMatchModal(null)}
           onSave={onSaveMatch}
         />

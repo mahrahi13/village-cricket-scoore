@@ -1,10 +1,13 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { TeamCrest } from '../VclLogo';
 import { OverlayRenderData, computeRemainingRunsAndBalls } from './overlayUtils';
+import { resolveOverlayTheme } from './overlayThemes';
+import { BroadcastAccentSweep, HdTeamEmblem } from './HdOverlayPrimitives';
 
 export const InningsBreakGraphic: React.FC<{ data: OverlayRenderData }> = ({ data }) => {
-  const { match, tournament, teamA, teamB, battingTeam, bowlingTeam, scoreState, inningsDocs } = data;
+  const { match, tournament, teamA, teamB, battingTeam, bowlingTeam, scoreState, inningsDocs, settings } =
+    data;
+  const theme = resolveOverlayTheme(settings.overlayTheme);
   const firstInnings = inningsDocs.find((inn) => inn.inningsNumber === 1);
   const { totalOvers } = computeRemainingRunsAndBalls(scoreState, match);
 
@@ -19,53 +22,71 @@ export const InningsBreakGraphic: React.FC<{ data: OverlayRenderData }> = ({ dat
   return (
     <motion.div
       data-testid="graphic-innings-break"
-      initial={{ opacity: 0, y: 24, scale: 0.95 }}
+      data-theme={theme.id}
+      initial={{ opacity: 0, y: 28, scale: 0.94 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 20, scale: 0.96 }}
-      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-      className="w-full max-w-[960px] mx-auto rounded-3xl bg-[#071426]/95 border-2 border-[#00D9FF]/60 shadow-[0_28px_72px_rgba(0,0,0,0.75)] overflow-hidden"
+      transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+      className={`w-full max-w-[1160px] mx-auto ${theme.shapeClass} ${theme.shellClass} overflow-hidden`}
     >
-      <div className="px-7 py-3.5 bg-[#0D213B] border-b border-white/10 flex items-center justify-between gap-4">
-        <span className="font-display text-base font-bold tracking-wider uppercase text-[#00D9FF]">
+      <BroadcastAccentSweep gradient={theme.accentLineStyle} heightClass="h-[6px]" />
+
+      <div
+        className={`px-9 py-4 ${theme.headerBarClass} flex items-center justify-between gap-4`}
+      >
+        <span
+          style={{ color: theme.primaryAccent }}
+          className="font-display text-xl font-extrabold tracking-wider uppercase"
+        >
           INNINGS BREAK · MID-MATCH SUMMARY
         </span>
-        <span className="text-xs font-semibold text-slate-300">
+        <span className="text-sm font-bold text-slate-200 uppercase tracking-wider">
           {tournament?.name ?? match.matchNumber}
         </span>
       </div>
 
-      <div className="p-8 grid grid-cols-1 sm:grid-cols-12 gap-6 items-center">
-        <div className="sm:col-span-7 flex items-center gap-4">
-          {firstBattingTeam && (
-            <TeamCrest
-              shortCode={firstBattingTeam.shortCode}
-              primaryColor={firstBattingTeam.primaryColor}
-              secondaryColor={firstBattingTeam.secondaryColor}
-              logoUrl={firstBattingTeam.logoUrl}
-              size="lg"
-            />
-          )}
+      <div className="p-10 grid grid-cols-12 gap-8 items-center">
+        <div className="col-span-7 flex items-center gap-6">
+          <HdTeamEmblem team={firstBattingTeam} fallbackCode="INN1" size="xl" />
           <div>
-            <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+            <p
+              className={`text-sm font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}
+            >
               {firstBattingTeam?.name ?? '1st Innings Batting'} INNINGS
             </p>
-            <p className="font-mono-tabular text-5xl font-bold text-white mt-1">
+            <p
+              className={`font-display text-[72px] font-extrabold leading-none mt-1 tabular-nums ${theme.titleTextClass}`}
+            >
               {inningsRuns}/{inningsWickets}
-              <span className="text-xl text-[#00D9FF] ml-2">({inningsOvers}/{totalOvers})</span>
+              <span
+                style={{ color: theme.primaryAccent }}
+                className="font-mono-tabular text-3xl font-bold ml-3"
+              >
+                ({inningsOvers}/{totalOvers})
+              </span>
             </p>
-            <p className="font-mono-tabular text-xs text-slate-300 mt-1">
+            <p className={`font-mono-tabular text-base font-bold mt-2 ${theme.mutedTextClass}`}>
               1st Innings CRR {scoreState.currentRunRate.toFixed(2)}
             </p>
           </div>
         </div>
 
-        <div className="sm:col-span-5 p-5 rounded-2xl bg-[#10233D] border border-[#FF8A24]/45 text-center space-y-1.5">
-          <p className="text-xs font-bold uppercase tracking-wider text-[#FF8A24]">
+        <div
+          className={`col-span-5 p-7 rounded-2xl ${theme.insetPanelClass} text-center space-y-2`}
+        >
+          <p
+            style={{ color: theme.secondaryAccent }}
+            className="text-sm font-extrabold uppercase tracking-widest"
+          >
             {chasingTeam?.name ?? 'Chasing Side'} NEED
           </p>
-          <p className="font-mono-tabular text-4xl font-black text-white">{computedTarget} RUNS</p>
-          <p className="font-mono-tabular text-xs text-slate-300">
-            In {totalOvers} Overs (RRR {(computedTarget / Math.max(1, totalOvers)).toFixed(2)})
+          <p
+            className={`font-display text-[64px] font-extrabold leading-none tabular-nums ${theme.titleTextClass}`}
+          >
+            {computedTarget} RUNS
+          </p>
+          <p className={`font-mono-tabular text-base font-bold ${theme.mutedTextClass}`}>
+            In {totalOvers} Overs · RRR {(computedTarget / Math.max(1, totalOvers)).toFixed(2)}
           </p>
         </div>
       </div>

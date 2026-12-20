@@ -16,6 +16,7 @@ import {
 } from '../../types/vcl';
 import {
   buildTossSummary,
+  evaluatePreMatchReadiness,
   formatMatchOversFormat,
   getFormatDefaultOvers,
   movePlayerInBattingOrder,
@@ -918,6 +919,7 @@ interface MatchFormModalProps {
   defaultTournamentId?: string;
   initialTab?: 'setup' | 'lineup' | 'toss';
   canEditDetails?: boolean;
+  onQuickAddPlayer?: (player: Player) => void;
   onClose: () => void;
   onSave: (match: Match) => void;
 }
@@ -930,6 +932,7 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
   defaultTournamentId,
   initialTab = 'setup',
   canEditDetails = true,
+  onQuickAddPlayer,
   onClose,
   onSave,
 }) => {
@@ -1011,7 +1014,58 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
       initialMatch?.teamBPlayingXI ??
       teamBPlayers.slice(0, 11).map((p) => p.id)
   );
+  const [quickPlayerA, setQuickPlayerA] = useState('');
+  const [quickPlayerB, setQuickPlayerB] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const readiness = useMemo(
+    () =>
+      evaluatePreMatchReadiness(
+        Math.max(teamAPlayingXI.length, 0),
+        Math.max(teamBPlayingXI.length, 0),
+        tossWinnerTeamId || undefined,
+        tossWinnerTeamId ? tossDecision : undefined,
+        2
+      ),
+    [teamAPlayingXI.length, teamBPlayingXI.length, tossWinnerTeamId, tossDecision]
+  );
+
+  const handleQuickAdd = (side: 'A' | 'B') => {
+    if (!onQuickAddPlayer) return;
+    const raw = (side === 'A' ? quickPlayerA : quickPlayerB).trim();
+    if (raw.length < 2) return;
+    const targetTeamId = side === 'A' ? teamAId : teamBId;
+    const existingList = side === 'A' ? teamAPlayers : teamBPlayers;
+    const newId = `plr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const newPlayer: Player = {
+      id: newId,
+      name: raw.slice(0, 80),
+      teamId: targetTeamId,
+      role: 'All-Rounder',
+      battingStyle: 'Right-hand bat',
+      bowlingStyle: 'Right-arm medium',
+      jerseyNumber: existingList.length + 1,
+      matches: 0,
+      runs: 0,
+      wickets: 0,
+      strikeRate: 0,
+      economy: 0,
+    };
+    onQuickAddPlayer(newPlayer);
+    if (side === 'A') {
+      if (teamAPlayingXI.length < 11) {
+        setTeamAPlayingXI((prev) => [...prev, newId]);
+        setBattingOrderTeamA((prev) => [...prev, newId]);
+      }
+      setQuickPlayerA('');
+    } else {
+      if (teamBPlayingXI.length < 11) {
+        setTeamBPlayingXI((prev) => [...prev, newId]);
+        setBattingOrderTeamB((prev) => [...prev, newId]);
+      }
+      setQuickPlayerB('');
+    }
+  };
 
   const teamA = teams.find((t) => t.id === teamAId);
   const teamB = teams.find((t) => t.id === teamBId);
@@ -1109,6 +1163,20 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
       } else if (canEditDetails) {
         setActiveTab('setup');
       }
+      return;
+    }
+
+    if (status === 'LIVE' && !readiness.readyToGoLive) {
+      const nextErr: Record<string, string> = {};
+      if (!readiness.squadsReady) {
+        nextErr.preMatch =
+          'লাইভ করার আগে দুই টিমেরই প্লেয়ার নাম যুক্ত করা আবশ্যক (কমপক্ষে ২ জন করে)।';
+        setActiveTab('lineup');
+      } else if (!readiness.tossReady) {
+        nextErr.preMatch = 'লাইভ করার আগে টস সম্পন্ন করুন (বিজয়ী টিম ও সিদ্ধান্ত নির্বাচন করুন)।';
+        setActiveTab('toss');
+      }
+      setErrors(nextErr);
       return;
     }
 
@@ -1302,16 +1370,66 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('toss')}
+            onClick={() => {
+              if (!readiness.squadsReady && status !== 'COMPLETED') {
+                setErrors({
+                  preMatch:
+                    'টস করার আগে দুই টিমেরই প্লেয়ার নাম যুক্ত করুন (প্রতি টিমে কমপক্ষে ২ জন)।',
+                });
+                setActiveTab('lineup');
+                return;
+              }
+              setErrors((prev) => ({ ...prev, preMatch: '' }));
+              setActiveTab('toss');
+            }}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
               activeTab === 'toss'
                 ? 'bg-[#FF8A24] text-[#071426]'
-                : 'text-slate-300 hover:text-white'
+                : readiness.squadsReady || status === 'COMPLETED'
+                  ? 'text-slate-300 hover:text-white'
+                  : 'text-slate-500'
             }`}
           >
-            3. Toss & Status
+            3. Toss & Status {!readiness.squadsReady && status !== 'COMPLETED' ? '🔒' : ''}
           </button>
         </div>
+
+        {/* Live 3-Step Pre-Match Readiness Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#071426]/80 border border-white/10 text-[11px]">
+          <span
+            className={
+              teamAPlayingXI.length >= 2 && teamBPlayingXI.length >= 2
+                ? 'text-emerald-400 font-semibold'
+                : 'text-[#FF8A24] font-semibold'
+            }
+          >
+            {teamAPlayingXI.length >= 2 && teamBPlayingXI.length >= 2 ? '✓' : '1.'} Players (
+            {teamA?.shortCode ?? 'A'}: {teamAPlayingXI.length} · {teamB?.shortCode ?? 'B'}:{' '}
+            {teamBPlayingXI.length})
+          </span>
+          <span
+            className={
+              readiness.tossReady ? 'text-emerald-400 font-semibold' : 'text-slate-400 font-medium'
+            }
+          >
+            {readiness.tossReady ? '✓ Toss Done' : '2. Toss Pending'}
+          </span>
+          <span
+            className={
+              readiness.readyToGoLive
+                ? 'text-[#00D9FF] font-semibold'
+                : 'text-slate-400 font-medium'
+            }
+          >
+            {readiness.readyToGoLive ? '✓ Ready to Go Live' : '3. Live Locked'}
+          </span>
+        </div>
+
+        {errors.preMatch && (
+          <p className="text-xs font-medium text-[#FF8A24] bg-[#FF8A24]/10 border border-[#FF8A24]/30 rounded-lg px-3 py-2">
+            {errors.preMatch}
+          </p>
+        )}
 
         {activeTab === 'setup' && canEditDetails && (
           <div className="space-y-4">
@@ -1482,32 +1600,84 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
               </p>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {renderOrderColumn(
-                teamA?.name ?? 'Team A',
-                teamAPlayers,
-                teamAPlayingXI,
-                battingOrderTeamA,
-                toggleTeamAPlayer,
-                (id, dir) => setBattingOrderTeamA((prev) => movePlayerInBattingOrder(prev, id, dir)),
-                () => {
-                  const ids = teamAPlayers.slice(0, 11).map((p) => p.id);
-                  setTeamAPlayingXI(ids);
-                  setBattingOrderTeamA(ids);
-                }
-              )}
-              {renderOrderColumn(
-                teamB?.name ?? 'Team B',
-                teamBPlayers,
-                teamBPlayingXI,
-                battingOrderTeamB,
-                toggleTeamBPlayer,
-                (id, dir) => setBattingOrderTeamB((prev) => movePlayerInBattingOrder(prev, id, dir)),
-                () => {
-                  const ids = teamBPlayers.slice(0, 11).map((p) => p.id);
-                  setTeamBPlayingXI(ids);
-                  setBattingOrderTeamB(ids);
-                }
-              )}
+              <div className="space-y-2">
+                {renderOrderColumn(
+                  teamA?.name ?? 'Team A',
+                  teamAPlayers,
+                  teamAPlayingXI,
+                  battingOrderTeamA,
+                  toggleTeamAPlayer,
+                  (id, dir) => setBattingOrderTeamA((prev) => movePlayerInBattingOrder(prev, id, dir)),
+                  () => {
+                    const ids = teamAPlayers.slice(0, 11).map((p) => p.id);
+                    setTeamAPlayingXI(ids);
+                    setBattingOrderTeamA(ids);
+                  }
+                )}
+                {onQuickAddPlayer && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={quickPlayerA}
+                      onChange={(e) => setQuickPlayerA(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleQuickAdd('A');
+                        }
+                      }}
+                      placeholder={`Quick add ${teamA?.shortCode ?? 'Team A'} player name`}
+                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#071426] border border-white/15 text-xs text-white focus:outline-none focus:border-[#00D9FF]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAdd('A')}
+                      className="px-3 py-1.5 rounded-lg bg-[#00D9FF] text-[#071426] text-xs font-bold hover:bg-[#33E1FF] cursor-pointer shrink-0"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="space-y-2">
+                {renderOrderColumn(
+                  teamB?.name ?? 'Team B',
+                  teamBPlayers,
+                  teamBPlayingXI,
+                  battingOrderTeamB,
+                  toggleTeamBPlayer,
+                  (id, dir) => setBattingOrderTeamB((prev) => movePlayerInBattingOrder(prev, id, dir)),
+                  () => {
+                    const ids = teamBPlayers.slice(0, 11).map((p) => p.id);
+                    setTeamBPlayingXI(ids);
+                    setBattingOrderTeamB(ids);
+                  }
+                )}
+                {onQuickAddPlayer && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={quickPlayerB}
+                      onChange={(e) => setQuickPlayerB(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleQuickAdd('B');
+                        }
+                      }}
+                      placeholder={`Quick add ${teamB?.shortCode ?? 'Team B'} player name`}
+                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#071426] border border-white/15 text-xs text-white focus:outline-none focus:border-[#00D9FF]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAdd('B')}
+                      className="px-3 py-1.5 rounded-lg bg-[#00D9FF] text-[#071426] text-xs font-bold hover:bg-[#33E1FF] cursor-pointer shrink-0"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1544,8 +1714,9 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
                 <select
                   id="match-toss-winner"
                   value={tossWinnerTeamId}
+                  disabled={!readiness.squadsReady && status !== 'COMPLETED'}
                   onChange={(e) => setTossWinnerTeamId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#071426] border border-white/15 text-sm text-white focus:outline-none focus:border-[#00D9FF]"
+                  className="w-full px-3 py-2 rounded-lg bg-[#071426] border border-white/15 text-sm text-white disabled:opacity-40 focus:outline-none focus:border-[#00D9FF]"
                 >
                   <option value="">Toss Pending</option>
                   {teamA && <option value={teamA.id}>{teamA.name}</option>}

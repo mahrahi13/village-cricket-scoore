@@ -74,8 +74,24 @@ test('firestore.rules enforces Eight Pillars security invariants and RBAC non-es
   // Phase 6 broadcast_settings & ScoreState isolation: only assigned scorer/admin can control broadcast
   assert.match(rulesContent, /match \/broadcast_settings\/\{settingId\}[\s\S]*?isScorerForMatch\(matchId\)/);
   assert.match(rulesContent, /'OVER_COMPLETE'/);
+  assert.match(rulesContent, /overlayTheme/);
+  assert.match(rulesContent, /'bengal-tiger'/);
+  assert.match(rulesContent, /'obsidian-rose'/);
+  assert.match(rulesContent, /'midnight-sapphire'/);
+  assert.match(rulesContent, /'NO_BALL'/);
   assert.match(rulesContent, /strikerName/);
   assert.match(rulesContent, /bowlerName/);
+  assert.match(rulesContent, /currentOverBalls/);
+  assert.match(rulesContent, /lastCompletedOverBalls/);
+  assert.match(rulesContent, /'PLAYER_CARD'/);
+  assert.match(rulesContent, /'BOWLER_CARD'/);
+  assert.match(rulesContent, /'PARTNERSHIP'/);
+  assert.match(rulesContent, /'SQUAD_LIST'/);
+  assert.match(rulesContent, /spotlightPlayerId/);
+  assert.match(rulesContent, /spotlightTeamId/);
+  assert.match(rulesContent, /'NEW_BATTER'/);
+  assert.match(rulesContent, /'NEW_BOWLER'/);
+  assert.match(rulesContent, /'INNINGS_BREAK'/);
   // Phase 8 tournament analytics, ICC NRR summaries, No Result, and player leaderboard fields validated
   assert.match(rulesContent, /function isValidInningsSummary\(summary\)/);
   assert.match(rulesContent, /function isValidPlayerPerfItem\(item\)/);
@@ -84,6 +100,13 @@ test('firestore.rules enforces Eight Pillars security invariants and RBAC non-es
   assert.match(rulesContent, /formStreak/);
   assert.match(rulesContent, /potmAwards/);
   assert.match(rulesContent, /playerPerformances/);
+
+  // Score state publisher sanitizes status, bounds, matchId, and retries once after ID token refresh
+  const serviceSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/firestoreService.ts'), 'utf8');
+  assert.match(serviceSrc, /export function buildSanitizedScoreStatePayload\(/);
+  assert.match(serviceSrc, /VALID_SCORE_STATE_STATUSES/);
+  assert.match(serviceSrc, /user\.getIdToken\(true\)/);
+  assert.match(serviceSrc, /score_state\/current rejected payload shape:/);
 });
 
 test('storage.rules protects tournament, team, and player media uploads with size and MIME validation', () => {
