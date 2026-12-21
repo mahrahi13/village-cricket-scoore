@@ -123,7 +123,8 @@ export type OverlayManualAnimationType =
   | 'OVER_COMPLETE'
   | 'NEW_BATTER'
   | 'NEW_BOWLER'
-  | 'INNINGS_BREAK';
+  | 'INNINGS_BREAK'
+  | 'MATCH_RESULT';
 
 export type OverlayThemeId =
   | 'vcl-pro'
@@ -1945,3 +1946,146 @@ export async function recalculateTournamentStandingsBatch(params: {
     handleFirestoreError(err, OperationType.UPDATE, `tournaments/${tournament.id}`);
   }
 }
+
+export interface ClearAllTestDataResult {
+  tournaments: number;
+  teams: number;
+  players: number;
+  matches: number;
+  innings: number;
+  localKeysCleared: number;
+}
+
+const VCL_LOCAL_CACHE_PREFIXES = [
+  'vcl_live_snapshot_',
+  'vcl_broadcast_settings_',
+  'vcl_cmds_',
+  'vcl_match_phase_',
+  'vcl_hold_offline_',
+  'vcl_seen_anim_',
+  'vcl_public_cache_',
+];
+
+/**
+ * Removes all local browser VCL scoring/overlay caches and the IndexedDB offline queue.
+ */
+export async function clearAllLocalVclCaches(): Promise<number> {
+  let clearedKeys = 0;
+  if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && VCL_LOCAL_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+          toRemove.push(key);
+        }
+      }
+      for (const key of toRemove) {
+        window.localStorage.removeItem(key);
+        clearedKeys += 1;
+      }
+    } catch {
+      // Ignore storage quota/privacy mode errors
+    }
+  }
+
+  try {
+    const { clearAllOfflineQueueEvents } = await import('./offlineQueue');
+    await clearAllOfflineQueueEvents();
+  } catch {
+    // Non-fatal if IndexedDB is unavailable
+  }
+
+  return clearedKeys;
+}
+
+async function commitDeleteRefsInChunks(
+  refs: ReturnType<typeof doc>[],
+  chunkSize = 400
+): Promise<void> {
+  for (let i = 0; i < refs.length; i += chunkSize) {
+    const batch = writeBatch(db);
+    const slice = refs.slice(i, i + chunkSize);
+    for (const ref of slice) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Admin-only wipe of all deletable test documents in Cloud Firestore:
+ * tournaments, teams, players, matches, plus match subcollections
+ * (innings, score_state/current, broadcast_settings/default).
+ *
+ * Preserves /users accounts so Admin login remains intact.
+ * Note: immutable audit/ledger collections (deliveries, events, activity_logs)
+ * are protected by firestore.rules (`allow delete: if false`) and can only be
+ * purged from the Firebase Console if desired.
+ */
+export async function clearAllFirestoreTestData(): Promise<ClearAllTestDataResult> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Verified Firebase Administrator sign-in is required.');
+  }
+
+  const counts: ClearAllTestDataResult = {
+    tournaments: 0,
+    teams: 0,
+    players: 0,
+    matches: 0,
+    innings: 0,
+    localKeysCleared: 0,
+  };
+
+  try {
+    const [matchesSnap, playersSnap, teamsSnap, tournamentsSnap] = await Promise.all([
+      getDocs(collection(db, 'matches')),
+      getDocs(collection(db, 'players')),
+      getDocs(collection(db, 'teams')),
+      getDocs(collection(db, 'tournaments')),
+    ]);
+
+    const deleteRefs: ReturnType<typeof doc>[] = [];
+
+    for (const matchDoc of matchesSnap.docs) {
+      const matchId = matchDoc.id;
+      const inningsSnap = await getDocs(collection(db, 'matches', matchId, 'innings'));
+      for (const innDoc of inningsSnap.docs) {
+        deleteRefs.push(doc(db, 'matches', matchId, 'innings', innDoc.id));
+        counts.innings += 1;
+      }
+      deleteRefs.push(doc(db, 'matches', matchId, 'score_state', 'current'));
+      deleteRefs.push(doc(db, 'matches', matchId, 'broadcast_settings', 'default'));
+      deleteRefs.push(doc(db, 'matches', matchId));
+      counts.matches += 1;
+    }
+
+    for (const playerDoc of playersSnap.docs) {
+      deleteRefs.push(doc(db, 'players', playerDoc.id));
+      counts.players += 1;
+    }
+
+    for (const teamDoc of teamsSnap.docs) {
+      deleteRefs.push(doc(db, 'teams', teamDoc.id));
+      counts.teams += 1;
+    }
+
+    for (const trnDoc of tournamentsSnap.docs) {
+      deleteRefs.push(doc(db, 'tournaments', trnDoc.id));
+      counts.tournaments += 1;
+    }
+
+    if (deleteRefs.length > 0) {
+      await commitDeleteRefsInChunks(deleteRefs, 400);
+    }
+
+    knownExistingMatches.clear();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'matches/tournaments/teams/players');
+  }
+
+  counts.localKeysCleared = await clearAllLocalVclCaches();
+  return counts;
+}
+

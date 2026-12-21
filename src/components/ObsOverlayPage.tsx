@@ -37,12 +37,14 @@ import {
   SquadListGraphic,
   TossResultGraphic,
   VerticalScoreboardGraphic,
+  VictoryCelebrationFx,
   WicketAnimationGraphic,
   DEFAULT_OVERLAY_THEME,
   loadSeenAnimationIds,
   mergeSeenAnimationIds,
   normalizeAnimationType,
   normalizeOverlayThemeId,
+  resolveMatchResultDetails,
   resolveOverlayTheme,
   saveSeenAnimationIds,
   shouldTriggerOverlayAnimation,
@@ -146,11 +148,37 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
       if (activeAlert.type === 'INNINGS_BREAK') {
         return <InningsBreakGraphic key={`anim-${activeAlert.eventId}`} data={themedData} />;
       }
+      if (activeAlert.type === 'MATCH_RESULT') {
+        return (
+          <MatchResultGraphic
+            key={`anim-${activeAlert.eventId}`}
+            data={themedData}
+            celebrationIntensity="full"
+            showProgressBar
+            hideBackdropFx
+          />
+        );
+      }
     }
 
     // Automatically show Innings Break card during the mid-match break if admin hasn't picked another card
     if (themedData.scoreState.status === 'INNINGS_BREAK' && activeOverlayGraphic === 'NONE') {
       return <InningsBreakGraphic key="auto-innings-break" data={themedData} />;
+    }
+
+    // Automatically show Champion Winner Card & celebration effects once match is COMPLETED
+    if (
+      (themedData.scoreState.status === 'COMPLETED' || themedData.match.status === 'COMPLETED') &&
+      activeOverlayGraphic === 'NONE'
+    ) {
+      return (
+        <MatchResultGraphic
+          key="auto-match-result"
+          data={themedData}
+          celebrationIntensity="subtle"
+          hideBackdropFx
+        />
+      );
     }
 
     switch (activeOverlayGraphic) {
@@ -163,7 +191,14 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
       case 'INNINGS_BREAK':
         return <InningsBreakGraphic key="card-innings-break" data={themedData} />;
       case 'RESULT':
-        return <MatchResultGraphic key="card-result" data={themedData} />;
+        return (
+          <MatchResultGraphic
+            key="card-result"
+            data={themedData}
+            celebrationIntensity="subtle"
+            hideBackdropFx
+          />
+        );
       case 'POTM':
         return <PlayerOfMatchGraphic key="card-potm" data={themedData} />;
       case 'PLAYER_CARD':
@@ -212,8 +247,28 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
         }}
         className="bg-transparent text-white relative flex flex-col justify-between p-10 pointer-events-none select-none antialiased"
       >
+        {/* Full-canvas Victory Fireworks & Confetti layer scoped cleanly to 1920x1080/1080x1920 stage */}
+        {(() => {
+          const isWinAlert = activeAlert?.type === 'MATCH_RESULT';
+          const isAutoWin =
+            (themedData.scoreState.status === 'COMPLETED' || themedData.match.status === 'COMPLETED') &&
+            activeOverlayGraphic === 'NONE';
+          const isResultCard = activeOverlayGraphic === 'RESULT' && !activeAlert;
+          if (!isWinAlert && !isAutoWin && !isResultCard) return null;
+          const res = resolveMatchResultDetails(themedData);
+          if (res.outcomeKind !== 'WIN' && !isWinAlert) return null;
+          return (
+            <VictoryCelebrationFx
+              primaryColor={res.winnerTeam?.primaryColor || activeTheme.primaryAccent}
+              secondaryColor={res.winnerTeam?.secondaryColor || activeTheme.secondaryAccent}
+              intensity={isWinAlert ? 'full' : 'subtle'}
+              className="z-0"
+            />
+          );
+        })()}
+
         {/* Top Broadcast Bug & Format Tag */}
-        <div className="flex items-start justify-between gap-6">
+        <div className="relative z-10 flex items-start justify-between gap-6">
           {showSponsorBanner && !isLowerThird ? (
             <div
               className={`inline-flex items-center gap-3.5 px-6 py-3 ${activeTheme.shapeClass} ${activeTheme.bugSurfaceClass}`}
@@ -239,19 +294,19 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
         </div>
 
         {/* Center Stinger Animations & Broadcast Cards */}
-        <div className="flex-1 flex items-center justify-center px-6">
+        <div className="relative z-10 flex-1 flex items-center justify-center px-6">
           <AnimatePresence mode="wait">{renderCenterGraphic()}</AnimatePresence>
         </div>
 
         {/* Bottom Scoreboard Graphic (Main 16:9 / Compact Lower-Third / Vertical 9:16) */}
         <div
-          className={
+          className={`relative z-10 ${
             isVertical
               ? usePortraitCanvas
                 ? 'w-full'
                 : 'w-[608px] mx-auto'
               : 'w-full'
-          }
+          }`}
         >
           <AnimatePresence mode="wait">
             {isVertical ? (
@@ -324,6 +379,7 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
   const seenIdsRef = useRef<string[]>(loadSeenAnimationIds(match.id));
   const initialScoreHydratedRef = useRef<boolean>(false);
   const initialSettingsHydratedRef = useRef<boolean>(false);
+  const prevScoreStatusRef = useRef<LiveScoreStateDoc['status'] | null>(null);
   const alertTimerRef = useRef<number | undefined>(undefined);
   const [activeAlert, setActiveAlert] = useState<OverlayAnimationEvent | null>(null);
 
@@ -341,6 +397,7 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
     }
     initialScoreHydratedRef.current = false;
     initialSettingsHydratedRef.current = false;
+    prevScoreStatusRef.current = null;
     setActiveAlert(null);
     // Intentionally scoped to match.id transitions
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -408,12 +465,14 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
     }
     setActiveAlert({ eventId, type });
     const durationMs =
-      type === 'OVER_COMPLETE' ||
-      type === 'NEW_BATTER' ||
-      type === 'NEW_BOWLER' ||
-      type === 'INNINGS_BREAK'
-        ? 5000
-        : 3600;
+      type === 'MATCH_RESULT'
+        ? 8500
+        : type === 'OVER_COMPLETE' ||
+            type === 'NEW_BATTER' ||
+            type === 'NEW_BOWLER' ||
+            type === 'INNINGS_BREAK'
+          ? 5000
+          : 3600;
     alertTimerRef.current = window.setTimeout(() => {
       setActiveAlert(null);
     }, durationMs);
@@ -441,9 +500,15 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
         unsubScore = subscribeMatchScoreState(match.id, (next) => {
           if (!next) return;
           const isInitial = !initialScoreHydratedRef.current;
+          const prevStatus = prevScoreStatusRef.current;
           initialScoreHydratedRef.current = true;
+          prevScoreStatusRef.current = next.status;
           setScoreState(next);
-          triggerAnimationIfNew(next.lastAnimationEventId, next.lastAnimationType, isInitial);
+          if (!isInitial && prevStatus !== 'COMPLETED' && next.status === 'COMPLETED') {
+            triggerAnimationIfNew(`auto-win-${match.id}-v${next.version}`, 'MATCH_RESULT', false);
+          } else {
+            triggerAnimationIfNew(next.lastAnimationEventId, next.lastAnimationType, isInitial);
+          }
         });
         unsubSettings = subscribeBroadcastSettings(match.id, (next) => {
           if (!next) return;
@@ -470,12 +535,18 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
       if (e.key === `vcl_live_snapshot_${match.id}` && e.newValue) {
         const snap = readLocalLiveSnapshot(match.id);
         if (snap) {
+          const prevStatus = prevScoreStatusRef.current;
+          prevScoreStatusRef.current = snap.scoreState.status;
           setScoreState(snap.scoreState);
-          triggerAnimationIfNew(
-            snap.scoreState.lastAnimationEventId,
-            snap.scoreState.lastAnimationType,
-            false
-          );
+          if (prevStatus && prevStatus !== 'COMPLETED' && snap.scoreState.status === 'COMPLETED') {
+            triggerAnimationIfNew(`auto-win-${match.id}-v${snap.scoreState.version}`, 'MATCH_RESULT', false);
+          } else {
+            triggerAnimationIfNew(
+              snap.scoreState.lastAnimationEventId,
+              snap.scoreState.lastAnimationType,
+              false
+            );
+          }
         }
       }
       if (e.key === `vcl_broadcast_settings_${match.id}` && e.newValue) {
@@ -503,12 +574,22 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
             settings?: BroadcastSettingsDoc;
           };
           if (msg?.kind === 'SCORE_SNAPSHOT' && msg.snapshot?.scoreState) {
+            const prevStatus = prevScoreStatusRef.current;
+            prevScoreStatusRef.current = msg.snapshot.scoreState.status;
             setScoreState(msg.snapshot.scoreState);
-            triggerAnimationIfNew(
-              msg.snapshot.scoreState.lastAnimationEventId,
-              msg.snapshot.scoreState.lastAnimationType,
-              false
-            );
+            if (prevStatus && prevStatus !== 'COMPLETED' && msg.snapshot.scoreState.status === 'COMPLETED') {
+              triggerAnimationIfNew(
+                `auto-win-${match.id}-v${msg.snapshot.scoreState.version}`,
+                'MATCH_RESULT',
+                false
+              );
+            } else {
+              triggerAnimationIfNew(
+                msg.snapshot.scoreState.lastAnimationEventId,
+                msg.snapshot.scoreState.lastAnimationType,
+                false
+              );
+            }
           } else if (msg?.kind === 'BROADCAST_SETTINGS' && msg.settings) {
             setSettings(msg.settings);
             triggerAnimationIfNew(

@@ -10,6 +10,7 @@ export { WicketAnimationGraphic } from './WicketAnimationGraphic';
 export { OverCompleteGraphic } from './OverCompleteGraphic';
 export { InningsBreakGraphic } from './InningsBreakGraphic';
 export { MatchResultGraphic } from './MatchResultGraphic';
+export { VictoryCelebrationFx } from './VictoryCelebrationFx';
 export { PlayerOfMatchGraphic } from './PlayerOfMatchGraphic';
 export { PlayerCardGraphic } from './PlayerCardGraphic';
 export { BowlerCardGraphic } from './BowlerCardGraphic';
@@ -33,8 +34,11 @@ export {
   loadSeenAnimationIds,
   mergeSeenAnimationIds,
   normalizeAnimationType,
+  resolveMatchResultDetails,
   saveSeenAnimationIds,
   shouldTriggerOverlayAnimation,
+  type MatchResultHighlight,
+  type MatchResultViewModel,
   type OverlayAnimationEvent,
   type OverlayRenderData,
 } from './overlayUtils';

@@ -162,7 +162,7 @@ export const StingerSweepOverlay: React.FC<{ color: string }> = ({ color }) => {
   );
 };
 
-export type ScoreboardFxEvent = 'FOUR' | 'SIX' | 'NO_BALL' | 'WICKET';
+export type ScoreboardFxEvent = 'FOUR' | 'SIX' | 'NO_BALL' | 'WICKET' | 'MATCH_RESULT';
 
 export interface EventFxPalette {
   label: string;
@@ -212,6 +212,15 @@ export function getEventFxPalette(
       accentLight: '#FCA5A5',
       textColor: '#FFFFFF',
       gradient: 'linear-gradient(90deg, #991B1B 0%, #EF4444 50%, #F87171 100%)',
+    };
+  }
+  if (eventType === 'MATCH_RESULT') {
+    return {
+      label: 'MATCH WINNER · CHAMPIONS',
+      accent: '#F5C451',
+      accentLight: '#FEF3C7',
+      textColor: '#1A1102',
+      gradient: 'linear-gradient(90deg, #D97706 0%, #FDE68A 48%, #F59E0B 100%)',
     };
   }
   return null;

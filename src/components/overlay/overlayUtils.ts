@@ -323,9 +323,239 @@ export function normalizeAnimationType(
     rawType === 'OVER_COMPLETE' ||
     rawType === 'NEW_BATTER' ||
     rawType === 'NEW_BOWLER' ||
-    rawType === 'INNINGS_BREAK'
+    rawType === 'INNINGS_BREAK' ||
+    rawType === 'MATCH_RESULT'
   ) {
     return rawType;
   }
   return undefined;
 }
+
+export interface MatchResultHighlight {
+  name: string;
+  statLabel: string;
+  subLabel?: string;
+}
+
+export interface MatchResultViewModel {
+  outcomeKind: 'WIN' | 'TIE' | 'NO_RESULT' | 'COMPLETE';
+  headline: string;
+  summaryText: string;
+  marginBadge?: string;
+  winnerTeam?: Team;
+  loserTeam?: Team;
+  teamAScoreText: string;
+  teamBScoreText: string;
+  potmName?: string;
+  potmPlayer?: Player;
+  potmStatText?: string;
+  topBatter?: MatchResultHighlight;
+  topBowler?: MatchResultHighlight;
+}
+
+function formatTeamScoreLine(
+  teamId: string | undefined,
+  data: OverlayRenderData
+): string {
+  if (!teamId) return `${data.match.overs} OV`;
+  const { inningsDocs, match, scoreState } = data;
+  const innDoc =
+    inningsDocs.find((inn) => inn.inningsNumber === 2 && inn.battingTeamId === teamId) ??
+    inningsDocs.find((inn) => inn.inningsNumber === 1 && inn.battingTeamId === teamId);
+  if (innDoc) {
+    return `${innDoc.runs}/${innDoc.wickets} (${innDoc.oversDisplay})`;
+  }
+  if (match.innings2Summary?.battingTeamId === teamId) {
+    const s = match.innings2Summary;
+    return `${s.runs}/${s.wickets} (${s.oversDisplay})`;
+  }
+  if (match.innings1Summary?.battingTeamId === teamId) {
+    const s = match.innings1Summary;
+    return `${s.runs}/${s.wickets} (${s.oversDisplay})`;
+  }
+  if (scoreState.battingTeamId === teamId) {
+    return `${scoreState.runs}/${scoreState.wickets} (${scoreState.oversDisplay})`;
+  }
+  return `${match.overs} OV`;
+}
+
+function getTeamInningsRuns(
+  teamId: string | undefined,
+  data: OverlayRenderData
+): number | undefined {
+  if (!teamId) return undefined;
+  const { inningsDocs, match, scoreState } = data;
+  const innDoc =
+    inningsDocs.find((inn) => inn.inningsNumber === 2 && inn.battingTeamId === teamId) ??
+    inningsDocs.find((inn) => inn.inningsNumber === 1 && inn.battingTeamId === teamId);
+  if (innDoc) return innDoc.runs;
+  if (match.innings2Summary?.battingTeamId === teamId) return match.innings2Summary.runs;
+  if (match.innings1Summary?.battingTeamId === teamId) return match.innings1Summary.runs;
+  if (scoreState.battingTeamId === teamId) return scoreState.runs;
+  return undefined;
+}
+
+export function resolveMatchResultDetails(data: OverlayRenderData): MatchResultViewModel {
+  const { match, teamA, teamB, battingTeam, players, scoreState } = data;
+  const rawSummary = match.resultSummary?.trim() || '';
+  const lowerSummary = rawSummary.toLowerCase();
+
+  let outcomeKind: MatchResultViewModel['outcomeKind'] = 'COMPLETE';
+  let winnerTeam: Team | undefined;
+
+  if (match.resultType === 'NO_RESULT' || lowerSummary.includes('no result') || lowerSummary.includes('abandoned')) {
+    outcomeKind = 'NO_RESULT';
+  } else if (match.resultType === 'TIE' || (lowerSummary.includes('tied') && !lowerSummary.includes('won by'))) {
+    outcomeKind = 'TIE';
+  } else {
+    if (match.winnerTeamId) {
+      winnerTeam =
+        (teamA?.id === match.winnerTeamId ? teamA : undefined) ??
+        (teamB?.id === match.winnerTeamId ? teamB : undefined);
+    }
+    if (!winnerTeam && rawSummary) {
+      winnerTeam =
+        (teamA && lowerSummary.includes(teamA.name.toLowerCase()) ? teamA : undefined) ??
+        (teamB && lowerSummary.includes(teamB.name.toLowerCase()) ? teamB : undefined);
+    }
+    // Derive live winner automatically from innings totals when match result text hasn't been saved yet
+    if (!winnerTeam && teamA && teamB) {
+      const aRuns = getTeamInningsRuns(teamA.id, data);
+      const bRuns = getTeamInningsRuns(teamB.id, data);
+      if (typeof aRuns === 'number' && typeof bRuns === 'number' && aRuns !== bRuns) {
+        winnerTeam = aRuns > bRuns ? teamA : teamB;
+      } else if (scoreState.targetRuns !== undefined && scoreState.runs >= scoreState.targetRuns) {
+        winnerTeam = battingTeam;
+      } else if (
+        scoreState.inningsNumber === 2 &&
+        scoreState.targetRuns !== undefined &&
+        scoreState.runs === scoreState.targetRuns - 1
+      ) {
+        outcomeKind = 'TIE';
+      }
+    }
+    if (winnerTeam) {
+      outcomeKind = 'WIN';
+    }
+  }
+
+  const loserTeam =
+    winnerTeam && teamA && teamB
+      ? winnerTeam.id === teamA.id
+        ? teamB
+        : teamA
+      : undefined;
+
+  let summaryText = rawSummary;
+  let marginBadge: string | undefined;
+
+  if (!summaryText) {
+    if (outcomeKind === 'WIN' && winnerTeam) {
+      const wRuns = getTeamInningsRuns(winnerTeam.id, data);
+      const lRuns = getTeamInningsRuns(loserTeam?.id, data);
+      if (
+        scoreState.inningsNumber === 2 &&
+        scoreState.battingTeamId === winnerTeam.id &&
+        scoreState.targetRuns !== undefined &&
+        scoreState.runs >= scoreState.targetRuns
+      ) {
+        const wktsLeft = Math.max(1, 10 - scoreState.wickets);
+        marginBadge = `Won by ${wktsLeft} wicket${wktsLeft === 1 ? '' : 's'}`;
+        summaryText = `${winnerTeam.name} won by ${wktsLeft} wicket${wktsLeft === 1 ? '' : 's'}`;
+      } else if (typeof wRuns === 'number' && typeof lRuns === 'number' && wRuns > lRuns) {
+        const diff = wRuns - lRuns;
+        marginBadge = `Won by ${diff} run${diff === 1 ? '' : 's'}`;
+        summaryText = `${winnerTeam.name} won by ${diff} run${diff === 1 ? '' : 's'}`;
+      } else {
+        marginBadge = 'Match Winners';
+        summaryText = `${winnerTeam.name} win the match!`;
+      }
+    } else if (outcomeKind === 'TIE') {
+      marginBadge = 'Scores Level';
+      summaryText = 'Match Tied — Scores Level';
+    } else if (outcomeKind === 'NO_RESULT') {
+      marginBadge = 'Abandoned';
+      summaryText = 'Match Abandoned · No Result';
+    } else {
+      summaryText = `${battingTeam?.name ?? 'Match Complete'} ${scoreState.runs}/${scoreState.wickets} (${scoreState.oversDisplay} ov)`;
+    }
+  } else {
+    const matchMargin = summaryText.match(/won by\s+([^()]+)/i);
+    if (matchMargin) {
+      marginBadge = `Won by ${matchMargin[1].trim()}`;
+    } else if (outcomeKind === 'TIE') {
+      marginBadge = 'Scores Level';
+    } else if (outcomeKind === 'NO_RESULT') {
+      marginBadge = 'No Result';
+    }
+  }
+
+  const headline =
+    outcomeKind === 'WIN' && winnerTeam
+      ? winnerTeam.name
+      : outcomeKind === 'TIE'
+        ? 'MATCH TIED'
+        : outcomeKind === 'NO_RESULT'
+          ? 'NO RESULT'
+          : 'MATCH COMPLETE';
+
+  const perfs = match.playerPerformances ?? [];
+  const topBatPerf = [...perfs]
+    .filter((p) => p.runs > 0)
+    .sort((a, b) => b.runs - a.runs || a.balls - b.balls)[0];
+  const topBowlPerf = [...perfs]
+    .filter((p) => p.wickets > 0)
+    .sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded)[0];
+
+  const topBatter: MatchResultHighlight | undefined = topBatPerf
+    ? {
+        name: topBatPerf.name,
+        statLabel: `${topBatPerf.runs}${topBatPerf.isOut ? '' : '*'} (${topBatPerf.balls})`,
+        subLabel: `${topBatPerf.fours}×4 · ${topBatPerf.sixes}×6`,
+      }
+    : undefined;
+
+  const topBowler: MatchResultHighlight | undefined = topBowlPerf
+    ? {
+        name: topBowlPerf.name,
+        statLabel: `${topBowlPerf.wickets}/${topBowlPerf.runsConceded}`,
+        subLabel: `${Math.floor(topBowlPerf.oversBalls / 6)}.${topBowlPerf.oversBalls % 6} ov`,
+      }
+    : undefined;
+
+  const potmPlayer =
+    (match.potmPlayerId ? players.find((p) => p.id === match.potmPlayerId) : undefined) ??
+    (match.playerOfMatch
+      ? players.find((p) => match.playerOfMatch!.toLowerCase().includes(p.name.toLowerCase()))
+      : undefined);
+
+  const potmName = potmPlayer?.name ?? match.playerOfMatch?.trim();
+  const potmPerf = potmPlayer
+    ? perfs.find((p) => p.playerId === potmPlayer.id)
+    : undefined;
+  const potmStatText = potmPerf
+    ? [
+        potmPerf.runs > 0 ? `${potmPerf.runs}${potmPerf.isOut ? '' : '*'} (${potmPerf.balls})` : null,
+        potmPerf.wickets > 0 ? `${potmPerf.wickets}/${potmPerf.runsConceded}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : undefined;
+
+  return {
+    outcomeKind,
+    headline,
+    summaryText,
+    marginBadge,
+    winnerTeam,
+    loserTeam,
+    teamAScoreText: formatTeamScoreLine(teamA?.id, data),
+    teamBScoreText: formatTeamScoreLine(teamB?.id, data),
+    potmName: potmName || undefined,
+    potmPlayer,
+    potmStatText: potmStatText || undefined,
+    topBatter,
+    topBowler,
+  };
+}
+

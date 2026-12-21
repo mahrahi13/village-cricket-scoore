@@ -544,7 +544,7 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
           <Sparkles className="w-3.5 h-3.5 text-[#00D9FF]" />
           <span>Trigger Event Stinger (Auto-Hides)</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {(
             [
               ['FOUR', 'Four (4)'],
@@ -555,6 +555,7 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
               ['NEW_BATTER', 'New Batter'],
               ['NEW_BOWLER', 'New Bowler'],
               ['INNINGS_BREAK', 'Innings Break'],
+              ['MATCH_RESULT', 'Win Celebration'],
             ] as ReadonlyArray<readonly [OverlayManualAnimationType, string]>
           ).map(([anim, label]) => (
             <button
@@ -562,7 +563,11 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
               type="button"
               data-testid={`anim-btn-${anim}`}
               onClick={() => handleTriggerAnimation(anim)}
-              className="min-h-[40px] py-1.5 px-2 rounded-xl bg-[#071426] border border-white/15 text-xs font-semibold text-slate-100 hover:border-[#00D9FF]/60 hover:text-[#00D9FF] cursor-pointer"
+              className={`min-h-[40px] py-1.5 px-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                anim === 'MATCH_RESULT'
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/35 hover:text-amber-100'
+                  : 'bg-[#071426] border-white/15 text-slate-100 hover:border-[#00D9FF]/60 hover:text-[#00D9FF]'
+              }`}
             >
               {label}
             </button>

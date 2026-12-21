@@ -21,6 +21,7 @@ import {
   Team,
   Tournament,
 } from '../types/vcl';
+import { ClearAllTestDataResult } from '../utils/firestoreService';
 import { getDashboardStats, getFormatBreakdown } from '../utils/selectors';
 import { LanguageSwitcher, useLanguage } from '../utils/LanguageContext';
 import { VclLogo } from './VclLogo';
@@ -68,6 +69,7 @@ interface AdminDashboardProps {
   onDeletePlayer: (playerId: string) => void;
   onReassignPlayerTeam: (player: Player, targetTeamId: string) => void;
   onSeedFirestore: () => Promise<void>;
+  onClearAllData?: () => Promise<ClearAllTestDataResult>;
   onMarkMatchNoResult?: (matchId: string) => void;
   onRecalculateTournamentStandings?: (tournamentId: string) => void;
   onOpenPublicTournament?: (tournamentId: string) => void;
@@ -112,6 +114,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onDeletePlayer,
   onReassignPlayerTeam,
   onSeedFirestore,
+  onClearAllData,
   onMarkMatchNoResult,
   onRecalculateTournamentStandings,
   onOpenPublicTournament,
@@ -487,6 +490,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               session={session}
               matches={matches}
               onSeedFirestore={onSeedFirestore}
+              onClearAllData={onClearAllData}
               isFirestoreBacked={isFirestoreBacked}
             />
           )}

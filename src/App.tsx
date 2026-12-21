@@ -3,13 +3,6 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { auth } from './firebase';
 import {
-  INITIAL_ACTIVITY,
-  INITIAL_MATCHES,
-  INITIAL_PLAYERS,
-  INITIAL_TEAMS,
-  INITIAL_TOURNAMENTS,
-} from './data/sampleData';
-import {
   ActivityLogItem,
   AdminSession,
   Match,
@@ -19,8 +12,10 @@ import {
   Tournament,
 } from './types/vcl';
 import {
+  ClearAllTestDataResult,
   LiveScoreStateDoc,
   MatchCompletionDetailsPayload,
+  clearAllFirestoreTestData,
   createMatchDoc,
   createPlayerDoc,
   createTeamDoc,
@@ -106,11 +101,11 @@ export default function App() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isFirestoreBacked, setIsFirestoreBacked] = useState(false);
 
-  const [tournaments, setTournaments] = useState<Tournament[]>(INITIAL_TOURNAMENTS);
-  const [teams, setTeams] = useState<Team[]>(INITIAL_TEAMS);
-  const [players, setPlayers] = useState<Player[]>(INITIAL_PLAYERS);
-  const [matches, setMatches] = useState<Match[]>(INITIAL_MATCHES);
-  const [activities, setActivities] = useState<ActivityLogItem[]>(INITIAL_ACTIVITY);
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [activities, setActivities] = useState<ActivityLogItem[]>([]);
 
   const navigate = useCallback((nextRoute: RouteView, matchId?: string) => {
     setRoute(nextRoute);
@@ -153,15 +148,13 @@ export default function App() {
   const loadPublishedData = useCallback(async () => {
     try {
       const pub = await fetchPublishedPublicData();
-      if (pub.tournaments.length > 0 || pub.matches.length > 0 || pub.teams.length > 0) {
-        setTournaments(pub.tournaments);
-        setTeams(pub.teams);
-        setPlayers(pub.players);
-        setMatches(pub.matches);
-        setIsFirestoreBacked(true);
-      }
+      setTournaments(pub.tournaments);
+      setTeams(pub.teams);
+      setPlayers(pub.players);
+      setMatches(pub.matches);
+      setIsFirestoreBacked(true);
     } catch {
-      // Retain sample fallback cleanly when Firestore is empty or offline
+      // Keep clean empty state when Firestore is unreachable
     } finally {
       setPublicLoading(false);
     }
@@ -172,16 +165,12 @@ export default function App() {
       try {
         if (role === 'ADMIN') {
           const data = await fetchAdminData();
-          if (data.tournaments.length > 0 || data.matches.length > 0 || data.teams.length > 0) {
-            setTournaments(data.tournaments);
-            setTeams(data.teams);
-            setPlayers(data.players);
-            setMatches(data.matches);
-            if (data.activities.length > 0) {
-              setActivities(data.activities);
-            }
-            setIsFirestoreBacked(true);
-          }
+          setTournaments(data.tournaments);
+          setTeams(data.teams);
+          setPlayers(data.players);
+          setMatches(data.matches);
+          setActivities(data.activities);
+          setIsFirestoreBacked(true);
           return;
         }
 
@@ -192,13 +181,11 @@ export default function App() {
         const mergedMap = new Map<string, Match>();
         for (const m of pub.matches) mergedMap.set(m.id, m);
         for (const m of assigned) mergedMap.set(m.id, m);
-        if (pub.tournaments.length > 0 || mergedMap.size > 0 || pub.teams.length > 0) {
-          setTournaments(pub.tournaments);
-          setTeams(pub.teams);
-          setPlayers(pub.players);
-          setMatches(Array.from(mergedMap.values()));
-          setIsFirestoreBacked(true);
-        }
+        setTournaments(pub.tournaments);
+        setTeams(pub.teams);
+        setPlayers(pub.players);
+        setMatches(Array.from(mergedMap.values()));
+        setIsFirestoreBacked(true);
       } catch (err) {
         setActionError(err instanceof Error ? err.message : 'Unable to sync workspace.');
       }
@@ -574,6 +561,22 @@ export default function App() {
     }
   };
 
+  const handleClearAllTestData = async (): Promise<ClearAllTestDataResult> => {
+    if (session?.role !== 'ADMIN' || session.isLocalPreview || !auth.currentUser) {
+      throw new Error('Verified Firebase Administrator sign-in is required.');
+    }
+    const result = await clearAllFirestoreTestData();
+    setTournaments([]);
+    setTeams([]);
+    setPlayers([]);
+    setMatches([]);
+    setActivities([]);
+    setActiveMatchId(undefined);
+    setActionError(null);
+    setIsFirestoreBacked(true);
+    return result;
+  };
+
   const handleMatchStateUpdated = useCallback(
     (matchId: string, liveState: LiveScoreStateDoc) => {
       setMatches((prev) =>
@@ -818,38 +821,19 @@ export default function App() {
 
   const isWaitingForCustomMatch = useMemo(() => {
     if (!activeMatchId || !publicLoading) return false;
-    const inLoaded = matches.some((m) => m.id === activeMatchId);
-    const inSample = INITIAL_MATCHES.some((m) => m.id === activeMatchId);
-    return !inLoaded && !inSample;
+    return !matches.some((m) => m.id === activeMatchId);
   }, [activeMatchId, publicLoading, matches]);
 
   const selectedMatch = useMemo(() => {
     if (!activeMatchId) return matches[0];
-    return (
-      matches.find((m) => m.id === activeMatchId) ??
-      INITIAL_MATCHES.find((m) => m.id === activeMatchId) ??
-      matches[0]
-    );
+    return matches.find((m) => m.id === activeMatchId) ?? matches[0];
   }, [activeMatchId, matches]);
 
-  const resolvedTeamsForMatch = useMemo(() => {
-    if (!selectedMatch) return teams;
-    const hasA = teams.some((t) => t.id === selectedMatch.teamAId);
-    const hasB = teams.some((t) => t.id === selectedMatch.teamBId);
-    if (hasA && hasB) return teams;
-    const map = new Map<string, Team>();
-    for (const tm of INITIAL_TEAMS) map.set(tm.id, tm);
-    for (const tm of teams) map.set(tm.id, tm);
-    return Array.from(map.values());
-  }, [selectedMatch, teams]);
+  const resolvedTeamsForMatch = teams;
 
   const selectedPublicTournament = useMemo(() => {
     if (route === 'tournament') {
-      return (
-        tournaments.find((t) => t.id === activeMatchId) ??
-        INITIAL_TOURNAMENTS.find((t) => t.id === activeMatchId) ??
-        tournaments[0]
-      );
+      return tournaments.find((t) => t.id === activeMatchId) ?? tournaments[0];
     }
     return undefined;
   }, [route, activeMatchId, tournaments]);
@@ -858,8 +842,7 @@ export default function App() {
     () =>
       route === 'tournament'
         ? selectedPublicTournament
-        : tournaments.find((t) => t.id === selectedMatch?.tournamentId) ??
-          INITIAL_TOURNAMENTS.find((t) => t.id === selectedMatch?.tournamentId),
+        : tournaments.find((t) => t.id === selectedMatch?.tournamentId),
     [route, selectedPublicTournament, selectedMatch?.tournamentId, tournaments]
   );
 
@@ -1069,6 +1052,7 @@ export default function App() {
         onDeletePlayer={handleDeletePlayer}
         onReassignPlayerTeam={handleReassignPlayerTeam}
         onSeedFirestore={handleSeedFirestore}
+        onClearAllData={handleClearAllTestData}
         onMarkMatchNoResult={handleMarkMatchNoResult}
         onRecalculateTournamentStandings={handleRecalculateTournamentStandings}
         onOpenPublicTournament={(id) => navigate('tournament', id)}

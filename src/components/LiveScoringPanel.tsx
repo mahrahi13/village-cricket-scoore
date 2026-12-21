@@ -841,6 +841,31 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
     // Auto-show Innings Break broadcast card when 1st innings ends
     if (nextState.inningsCompleted && nextState.inningsNumber === 1) {
       void handleBroadcastUpdate({ activeOverlayGraphic: 'INNINGS_BREAK' });
+    } else if (nextState.inningsCompleted && nextState.inningsNumber === 2 && firstInningsSummary) {
+      // Automatically display Champion Winner Card + Fireworks celebration on the winning ball
+      const teamNameMap: Record<string, string> = {};
+      if (teamA) teamNameMap[teamA.id] = teamA.name;
+      if (teamB) teamNameMap[teamB.id] = teamB.name;
+      const outcome = computeMatchOutcome({
+        firstInnings: firstInningsSummary,
+        secondInnings: nextState,
+        teamNames: teamNameMap,
+      });
+      if (outcome.status === 'COMPLETED' || outcome.status === 'TIED_SUPER_OVER_REQUIRED') {
+        const winEventId = `auto-win-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+        const delayMs =
+          cmd.type === 'BALL' &&
+          (cmd.runsBat === 4 || cmd.runsBat === 6 || cmd.isWicket)
+            ? 2400
+            : 250;
+        window.setTimeout(() => {
+          void handleBroadcastUpdate({
+            activeOverlayGraphic: 'RESULT',
+            manualAnimationEventId: winEventId,
+            manualAnimationType: 'MATCH_RESULT',
+          });
+        }, delayMs);
+      }
     } else if (cmd.type === 'BALL' && cmd.isWicket && cmd.nextBatterName && !nextState.inningsCompleted) {
       // Show WICKET first, then automatically display New Batter summary card 3.8s later
       const nbEventId = `auto-nb-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
@@ -1219,7 +1244,12 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
       finalizedResultSummary: resultText,
       forceCompleted: true,
     });
-    setSyncBanner(`Match result saved: ${resultText}`);
+    void handleBroadcastUpdate({
+      activeOverlayGraphic: 'RESULT',
+      manualAnimationEventId: `final-win-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      manualAnimationType: 'MATCH_RESULT',
+    });
+    setSyncBanner(`Match result saved & Winner Card triggered: ${resultText}`);
   };
 
   const handleBroadcastUpdate = async (patch: Partial<BroadcastSettingsDoc>) => {

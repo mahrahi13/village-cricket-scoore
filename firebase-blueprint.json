@@ -288,7 +288,7 @@
         "showSponsorBanner": { "type": "boolean" },
         "overlayTheme": { "type": "string", "enum": ["vcl-pro", "ipl-gold", "glass-broadcast", "esports-slate", "bengal-tiger", "obsidian-rose", "royal-emerald", "arctic-glass", "copper-stadium", "midnight-sapphire"] },
         "manualAnimationEventId": { "type": "string", "maxLength": 128 },
-        "manualAnimationType": { "type": "string", "enum": ["FOUR", "SIX", "NO_BALL", "WICKET", "OVER_COMPLETE", "NEW_BATTER", "NEW_BOWLER", "INNINGS_BREAK"] },
+        "manualAnimationType": { "type": "string", "enum": ["FOUR", "SIX", "NO_BALL", "WICKET", "OVER_COMPLETE", "NEW_BATTER", "NEW_BOWLER", "INNINGS_BREAK", "MATCH_RESULT"] },
         "spotlightPlayerId": { "type": "string", "maxLength": 128 },
         "spotlightTeamId": { "type": "string", "maxLength": 128 },
         "spotlightBatter2Id": { "type": "string", "maxLength": 128 },

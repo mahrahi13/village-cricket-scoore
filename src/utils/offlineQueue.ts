@@ -342,3 +342,35 @@ export function summarizeQueueItems(items: QueuedScoringEvent[]): QueueStatsSumm
     { total: 0, pending: 0, syncing: 0, synced: 0, failed: 0 }
   );
 }
+
+/**
+ * Deletes every queued offline scoring event from IndexedDB.
+ * Used when an administrator performs a full test-data reset to start fresh.
+ */
+export async function clearAllOfflineQueueEvents(): Promise<number> {
+  if (typeof indexedDB === 'undefined') return 0;
+  try {
+    const db = await openQueueDb();
+    return await new Promise<number>((resolve, reject) => {
+      let clearedCount = 0;
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const countReq = store.count();
+      countReq.onsuccess = () => {
+        clearedCount = typeof countReq.result === 'number' ? countReq.result : 0;
+      };
+      store.clear();
+      tx.oncomplete = () => {
+        db.close();
+        resolve(clearedCount);
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error ?? new Error('Failed to clear offline scoring queue.'));
+      };
+    });
+  } catch {
+    return 0;
+  }
+}
+

@@ -73,10 +73,8 @@ export const PublicMatchesHub: React.FC<PublicMatchesHubProps> = ({
     let unsub: (() => void) | undefined;
     try {
       unsub = subscribePublishedMatches((rows) => {
-        if (rows.length > 0) {
-          setLiveMatches(rows);
-          setIsRealtimeActive(true);
-        }
+        setLiveMatches(rows);
+        setIsRealtimeActive(true);
       });
     } catch {
       // Fall back to preloaded or sample matches when offline

@@ -626,7 +626,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/10 text-sm">
-                    {tournaments.map((t) => {
+                    {tournaments.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 px-5 text-center text-slate-400">
+                          No tournaments published yet. Create your first tournament from the Admin Console.
+                        </td>
+                      </tr>
+                    ) : tournaments.map((t) => {
                       const pct = getTournamentCompletionRate(t);
                       return (
                         <tr key={t.id} className="hover:bg-white/5 transition-colors">
@@ -700,8 +706,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </h2>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {teams.slice(0, 8).map((team) => (
+              {teams.length === 0 ? (
+                <div className="p-8 rounded-xl bg-[#10233D] border border-white/10 text-center text-sm text-slate-400">
+                  No teams registered yet. Add clubs and squads from the Admin Console.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {teams.slice(0, 8).map((team) => (
                   <div
                     key={team.id}
                     className="p-4 rounded-xl bg-[#10233D] border border-white/10 flex items-center gap-3.5"
@@ -722,8 +733,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </p>
                     </div>
                   </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </section>

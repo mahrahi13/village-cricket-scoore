@@ -395,7 +395,7 @@ service cloud.firestore {
         data.showSponsorBanner is bool &&
         (!('overlayTheme' in data) || data.overlayTheme in ['vcl-pro', 'ipl-gold', 'glass-broadcast', 'esports-slate', 'bengal-tiger', 'obsidian-rose', 'royal-emerald', 'arctic-glass', 'copper-stadium', 'midnight-sapphire']) &&
         (!('manualAnimationEventId' in data) || (data.manualAnimationEventId is string && data.manualAnimationEventId.size() <= 128)) &&
-        (!('manualAnimationType' in data) || data.manualAnimationType in ['FOUR', 'SIX', 'NO_BALL', 'WICKET', 'OVER_COMPLETE', 'NEW_BATTER', 'NEW_BOWLER', 'INNINGS_BREAK']) &&
+        (!('manualAnimationType' in data) || data.manualAnimationType in ['FOUR', 'SIX', 'NO_BALL', 'WICKET', 'OVER_COMPLETE', 'NEW_BATTER', 'NEW_BOWLER', 'INNINGS_BREAK', 'MATCH_RESULT']) &&
         (!('spotlightPlayerId' in data) || (data.spotlightPlayerId is string && data.spotlightPlayerId.size() <= 128)) &&
         (!('spotlightTeamId' in data) || (data.spotlightTeamId is string && data.spotlightTeamId.size() <= 128)) &&
         (!('spotlightBatter2Id' in data) || (data.spotlightBatter2Id is string && data.spotlightBatter2Id.size() <= 128)) &&

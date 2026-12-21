@@ -301,5 +301,113 @@ describe('overlayUtils', () => {
     assert.equal(evaluatePreMatchReadiness(2, 2, undefined, undefined).readyToGoLive, false);
     assert.equal(evaluatePreMatchReadiness(2, 2, 'team-a', 'BAT').readyToGoLive, true);
   });
+
+  it('normalizes MATCH_RESULT celebration stinger and resolves winner details with top performers', async () => {
+    const { normalizeAnimationType, resolveMatchResultDetails } = await import('./overlayUtils');
+    const { getEventFxPalette } = await import('./HdOverlayPrimitives');
+    assert.equal(normalizeAnimationType('MATCH_RESULT'), 'MATCH_RESULT');
+    assert.match(getEventFxPalette('MATCH_RESULT')?.label ?? '', /WINNER/i);
+
+    const teamA = {
+      id: 'team-a',
+      name: 'Padma Strikers',
+      shortCode: 'PDS',
+      tournamentId: 'trn-1',
+      district: 'Rajshahi',
+      captainName: 'Rafi',
+      primaryColor: '#00D9FF',
+      secondaryColor: '#071426',
+      matchesPlayed: 3,
+      wins: 2,
+      losses: 1,
+      nrr: 1.2,
+    };
+    const teamB = {
+      id: 'team-b',
+      name: 'Surma Sixers',
+      shortCode: 'SMS',
+      tournamentId: 'trn-1',
+      district: 'Sylhet',
+      captainName: 'Sakib',
+      primaryColor: '#FF8A24',
+      secondaryColor: '#10233D',
+      matchesPlayed: 3,
+      wins: 1,
+      losses: 2,
+      nrr: -0.4,
+    };
+
+    const details = resolveMatchResultDetails({
+      match: {
+        ...SAMPLE_MATCH,
+        status: 'COMPLETED',
+        resultType: 'WIN',
+        winnerTeamId: 'team-b',
+        resultSummary: 'Surma Sixers won by 6 wickets',
+        playerOfMatch: 'Sakib Mia',
+        playerPerformances: [
+          {
+            playerId: 'p-1',
+            name: 'Sakib Mia',
+            teamId: 'team-b',
+            runs: 64,
+            balls: 29,
+            fours: 6,
+            sixes: 5,
+            isOut: false,
+            oversBalls: 12,
+            maidens: 0,
+            runsConceded: 14,
+            wickets: 2,
+          },
+        ],
+      },
+      teamA,
+      teamB,
+      battingTeam: teamB,
+      bowlingTeam: teamA,
+      teams: [teamA, teamB],
+      players: [],
+      scoreState: { ...SAMPLE_SCORE, status: 'COMPLETED', runs: 138, wickets: 4, oversDisplay: '11.2' },
+      inningsDocs: [
+        {
+          inningsNumber: 1,
+          battingTeamId: 'team-a',
+          bowlingTeamId: 'team-b',
+          runs: 137,
+          wickets: 7,
+          legalBalls: 72,
+          oversDisplay: '12.0',
+          status: 'COMPLETED',
+        },
+        {
+          inningsNumber: 2,
+          battingTeamId: 'team-b',
+          bowlingTeamId: 'team-a',
+          runs: 138,
+          wickets: 4,
+          legalBalls: 68,
+          oversDisplay: '11.2',
+          status: 'COMPLETED',
+        },
+      ],
+      settings: {
+        layoutMode: '16:9',
+        activeOverlayGraphic: 'RESULT',
+        showSponsorBanner: true,
+        overlayTheme: 'ipl-gold',
+      },
+    });
+
+    assert.equal(details.outcomeKind, 'WIN');
+    assert.equal(details.winnerTeam?.id, 'team-b');
+    assert.equal(details.headline, 'Surma Sixers');
+    assert.equal(details.marginBadge, 'Won by 6 wickets');
+    assert.equal(details.teamAScoreText, '137/7 (12.0)');
+    assert.equal(details.teamBScoreText, '138/4 (11.2)');
+    assert.equal(details.potmName, 'Sakib Mia');
+    assert.equal(details.topBatter?.statLabel, '64* (29)');
+    assert.equal(details.topBowler?.statLabel, '2/14');
+  });
 });
 

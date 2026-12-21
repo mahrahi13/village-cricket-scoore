@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Cloud,
   Database,
   KeyRound,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Tv,
   UploadCloud,
   Users,
@@ -13,6 +15,7 @@ import {
 import { firebaseConfig } from '../../firebase';
 import { AdminSession, Match, UserRole } from '../../types/vcl';
 import {
+  ClearAllTestDataResult,
   DESIGNATED_INITIAL_ADMIN_EMAIL,
   FirestoreUserProfile,
   fetchUsersForAdmin,
@@ -24,6 +27,7 @@ interface SettingsSectionProps {
   session: AdminSession;
   matches: Match[];
   onSeedFirestore: () => Promise<void>;
+  onClearAllData?: () => Promise<ClearAllTestDataResult>;
   isFirestoreBacked: boolean;
 }
 
@@ -79,6 +83,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   session,
   matches,
   onSeedFirestore,
+  onClearAllData,
   isFirestoreBacked,
 }) => {
   const [healthResult, setHealthResult] = useState<string | null>(null);
@@ -87,6 +92,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const [verifyingToken, setVerifyingToken] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [seedMessage, setSeedMessage] = useState<string | null>(null);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetting, setResetting] = useState(false);
+  const [resetMessage, setResetMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [users, setUsers] = useState<FirestoreUserProfile[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
@@ -163,6 +172,28 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
     }
   };
 
+  const handleConfirmResetAll = async () => {
+    if (!onClearAllData || resetConfirmText.trim().toUpperCase() !== 'DELETE') return;
+    setResetting(true);
+    setResetMessage(null);
+    try {
+      const counts = await onClearAllData();
+      setShowResetConfirm(false);
+      setResetConfirmText('');
+      setResetMessage({
+        type: 'success',
+        text: `Cleared ${counts.tournaments} tournaments, ${counts.teams} teams, ${counts.players} players, ${counts.matches} matches (${counts.innings} innings) and ${counts.localKeysCleared} local cache entries. Admin accounts preserved.`,
+      });
+    } catch (err) {
+      setResetMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to clear test data.',
+      });
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const handleSaveUserRole = async (
     target: FirestoreUserProfile,
     nextRole: UserRole | 'VIEWER',
@@ -221,7 +252,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             <div className="flex items-center justify-between gap-4">
               <dt className="text-slate-400">Firestore Data Source</dt>
               <dd className="text-slate-200">
-                {isFirestoreBacked ? 'Live Cloud Firestore' : 'Sample Fallback (Ready to Seed)'}
+                {isFirestoreBacked ? 'Live Cloud Firestore' : 'Connecting / Ready to Start Fresh'}
               </dd>
             </div>
           </dl>
@@ -317,6 +348,103 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           </ul>
         </section>
       </div>
+
+      {/* Danger Zone: Clear All Test Data & Start Fresh */}
+      {isFirebaseAdmin && onClearAllData && (
+        <section className="p-5 rounded-xl bg-[#10233D] border border-red-500/35 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-red-500/20">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="font-display text-xl font-bold text-white">
+                  Clear All Test Data &amp; Start Fresh
+                </h2>
+                <p className="text-xs text-slate-300 mt-1">
+                  Permanently deletes all <strong className="text-white">Tournaments</strong>,{' '}
+                  <strong className="text-white">Teams</strong>,{' '}
+                  <strong className="text-white">Players</strong>, and{' '}
+                  <strong className="text-white">Matches</strong> (including live{' '}
+                  <code className="text-red-200">score_state</code>,{' '}
+                  <code className="text-red-200">broadcast_settings</code>, and{' '}
+                  <code className="text-red-200">innings</code>) from Cloud Firestore, plus clears
+                  local browser caches and the offline scoring queue.
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Your Admin/User accounts in <code>/users</code> stay intact. Immutable audit/ledger
+                  collections (<code>deliveries</code>, <code>events</code>,{' '}
+                  <code>activity_logs</code>) are locked by security rules and can only be purged
+                  manually in the Firebase Console if needed.
+                </p>
+              </div>
+            </div>
+
+            {!showResetConfirm && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowResetConfirm(true);
+                  setResetConfirmText('');
+                  setResetMessage(null);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600/20 border border-red-500/50 text-xs font-semibold text-red-200 hover:bg-red-600/35 transition-colors cursor-pointer shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear All Data</span>
+              </button>
+            )}
+          </div>
+
+          {showResetConfirm && (
+            <div className="p-4 rounded-lg bg-[#071426] border border-red-500/40 space-y-3">
+              <p className="text-xs text-red-200">
+                This action cannot be undone. Type <strong className="text-white">DELETE</strong>{' '}
+                below to permanently erase all test tournaments, teams, players, and matches from{' '}
+                <span className="font-mono-tabular text-white">{firebaseConfig.projectId}</span>.
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <input
+                  type="text"
+                  value={resetConfirmText}
+                  onChange={(e) => setResetConfirmText(e.target.value)}
+                  placeholder="Type DELETE to confirm"
+                  aria-label="Type DELETE to confirm clearing all data"
+                  className="px-3 py-2 rounded-lg bg-[#10233D] border border-red-500/40 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-red-400"
+                />
+                <button
+                  type="button"
+                  disabled={resetting || resetConfirmText.trim().toUpperCase() !== 'DELETE'}
+                  onClick={() => void handleConfirmResetAll()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-500 disabled:opacity-45 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{resetting ? 'Deleting All Data...' : 'Confirm Wipe & Reset'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => {
+                    setShowResetConfirm(false);
+                    setResetConfirmText('');
+                  }}
+                  className="px-3 py-2 rounded-lg border border-white/15 text-xs text-slate-300 hover:bg-white/10 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {resetMessage && (
+            <p
+              className={`text-xs font-medium ${
+                resetMessage.type === 'success' ? 'text-[#00D9FF]' : 'text-red-300'
+              }`}
+            >
+              {resetMessage.text}
+            </p>
+          )}
+        </section>
+      )}
 
       {/* Role-Based Authorization & Scorer Assignment (Admin Only) */}
       <section className="p-5 rounded-xl bg-[#10233D] border border-white/10 space-y-4">
