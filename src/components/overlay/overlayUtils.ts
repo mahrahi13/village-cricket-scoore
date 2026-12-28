@@ -67,11 +67,14 @@ export function extractDisplayBatters(
   scoreState: LiveScoreStateDoc,
   match: Match
 ): { striker: DisplayBatterStats; nonStriker?: DisplayBatterStats } {
-  if (scoreState.strikerName) {
+  const liveStrikerName = scoreState.strikerName?.trim() ?? '';
+  const liveNonStrikerName = scoreState.nonStrikerName?.trim() ?? '';
+
+  if (liveStrikerName || liveNonStrikerName) {
     const sRuns = scoreState.strikerRuns ?? 0;
     const sBalls = scoreState.strikerBalls ?? 0;
     const striker: DisplayBatterStats = {
-      name: scoreState.strikerName,
+      name: liveStrikerName,
       runs: sRuns,
       balls: sBalls,
       fours: scoreState.strikerFours ?? 0,
@@ -81,9 +84,9 @@ export function extractDisplayBatters(
     };
     const nsRuns = scoreState.nonStrikerRuns ?? 0;
     const nsBalls = scoreState.nonStrikerBalls ?? 0;
-    const nonStriker: DisplayBatterStats | undefined = scoreState.nonStrikerName
+    const nonStriker: DisplayBatterStats | undefined = liveNonStrikerName
       ? {
-          name: scoreState.nonStrikerName,
+          name: liveNonStrikerName,
           runs: nsRuns,
           balls: nsBalls,
           fours: scoreState.nonStrikerFours ?? 0,
@@ -95,13 +98,13 @@ export function extractDisplayBatters(
     return { striker, nonStriker };
   }
 
-  const sampleBatters = match.batters ?? [];
+  const sampleBatters = (match.batters ?? []).filter((b) => b.name?.trim());
   const sampleStriker = sampleBatters.find((b) => b.onStrike) ?? sampleBatters[0];
   const sampleNonStriker = sampleBatters.find((b) => b !== sampleStriker);
 
   const striker: DisplayBatterStats = sampleStriker
     ? {
-        name: sampleStriker.name,
+        name: sampleStriker.name.trim(),
         runs: sampleStriker.runs,
         balls: sampleStriker.balls,
         fours: sampleStriker.fours,
@@ -113,7 +116,7 @@ export function extractDisplayBatters(
         onStrike: true,
       }
     : {
-        name: 'Opening Batter',
+        name: '',
         runs: 0,
         balls: 0,
         fours: 0,
@@ -124,7 +127,7 @@ export function extractDisplayBatters(
 
   const nonStriker: DisplayBatterStats | undefined = sampleNonStriker
     ? {
-        name: sampleNonStriker.name,
+        name: sampleNonStriker.name.trim(),
         runs: sampleNonStriker.runs,
         balls: sampleNonStriker.balls,
         fours: sampleNonStriker.fours,
@@ -151,13 +154,14 @@ export function extractDisplayBowler(
   scoreState: LiveScoreStateDoc,
   match: Match
 ): DisplayBowlerStats {
-  if (scoreState.bowlerName) {
+  const liveBowlerName = scoreState.bowlerName?.trim() ?? '';
+  if (liveBowlerName) {
     const overs = scoreState.bowlerOvers ?? '0.0';
     const runsConceded = scoreState.bowlerRuns ?? 0;
     const balls = parseOversToBalls(overs);
     const economy = balls > 0 ? ((runsConceded * 6) / balls).toFixed(2) : '0.00';
     return {
-      name: scoreState.bowlerName,
+      name: liveBowlerName,
       overs,
       maidens: scoreState.bowlerMaidens ?? 0,
       runsConceded,
@@ -166,9 +170,10 @@ export function extractDisplayBowler(
     };
   }
 
-  if (match.bowler) {
+  const sampleBowlerName = match.bowler?.name?.trim() ?? '';
+  if (match.bowler && sampleBowlerName) {
     return {
-      name: match.bowler.name,
+      name: sampleBowlerName,
       overs: match.bowler.overs,
       maidens: match.bowler.maidens,
       runsConceded: match.bowler.runsConceded,
@@ -178,7 +183,7 @@ export function extractDisplayBowler(
   }
 
   return {
-    name: 'Opening Bowler',
+    name: '',
     overs: '0.0',
     maidens: 0,
     runsConceded: 0,
@@ -235,14 +240,14 @@ export function extractCompletedOverSummary(
   if (Array.isArray(scoreState.lastCompletedOverBalls) && scoreState.lastCompletedOverBalls.length > 0) {
     return {
       balls: scoreState.lastCompletedOverBalls,
-      bowlerName: scoreState.lastCompletedOverBowler || fallbackBowler.name,
+      bowlerName: scoreState.lastCompletedOverBowler?.trim() || fallbackBowler.name || '',
       runs: scoreState.lastCompletedOverRuns,
       wickets: scoreState.lastCompletedOverWickets,
     };
   }
   return {
     balls: scoreState.recentBalls.slice(-6),
-    bowlerName: fallbackBowler.name,
+    bowlerName: fallbackBowler.name || '',
     runs: undefined,
     wickets: undefined,
   };

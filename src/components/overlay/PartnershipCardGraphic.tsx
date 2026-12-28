@@ -47,21 +47,27 @@ export const PartnershipCardGraphic: React.FC<{ data: OverlayRenderData }> = ({ 
         <div className="grid grid-cols-12 items-center gap-6">
           {/* Striker */}
           <div className={`col-span-4 p-6 rounded-2xl ${theme.insetPanelClass} space-y-2`}>
-            <p className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}>
-              ▶ ON STRIKE
-            </p>
-            <h3 className={`font-display text-4xl font-extrabold truncate ${theme.titleTextClass}`}>
-              {striker.name}
-            </h3>
-            <p className="font-mono-tabular text-4xl font-extrabold" style={{ color: theme.primaryAccent }}>
-              {striker.runs}*
-              <span className={`text-xl font-semibold ml-2 ${theme.mutedTextClass}`}>
-                ({striker.balls}b)
-              </span>
-            </p>
-            <p className={`font-mono-tabular text-sm font-bold ${theme.mutedTextClass}`}>
-              4s: {striker.fours} · 6s: {striker.sixes} · SR {striker.strikeRate}
-            </p>
+            {striker.name ? (
+              <>
+                <p className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}>
+                  ▶ ON STRIKE
+                </p>
+                <h3 className={`font-display text-4xl font-extrabold truncate ${theme.titleTextClass}`}>
+                  {striker.name}
+                </h3>
+                <p className="font-mono-tabular text-4xl font-extrabold" style={{ color: theme.primaryAccent }}>
+                  {striker.runs}*
+                  <span className={`text-xl font-semibold ml-2 ${theme.mutedTextClass}`}>
+                    ({striker.balls}b)
+                  </span>
+                </p>
+                <p className={`font-mono-tabular text-sm font-bold ${theme.mutedTextClass}`}>
+                  4s: {striker.fours} · 6s: {striker.sixes} · SR {striker.strikeRate}
+                </p>
+              </>
+            ) : (
+              <p className={`text-sm font-semibold ${theme.mutedTextClass}`}>—</p>
+            )}
           </div>
 
           {/* Combined Partnership Center */}
@@ -87,22 +93,28 @@ export const PartnershipCardGraphic: React.FC<{ data: OverlayRenderData }> = ({ 
 
           {/* Non-Striker */}
           <div className={`col-span-4 p-6 rounded-2xl ${theme.insetPanelClass} space-y-2 text-right`}>
-            <p className={`text-xs font-extrabold uppercase tracking-widest ${theme.mutedTextClass}`}>
-              NON-STRIKER
-            </p>
-            <h3 className={`font-display text-4xl font-extrabold truncate ${theme.titleTextClass}`}>
-              {nonStriker?.name ?? 'Partner'}
-            </h3>
-            <p className="font-mono-tabular text-4xl font-extrabold" style={{ color: theme.secondaryAccent }}>
-              {nonStriker?.runs ?? 0}
-              <span className={`text-xl font-semibold ml-2 ${theme.mutedTextClass}`}>
-                ({nonStriker?.balls ?? 0}b)
-              </span>
-            </p>
-            <p className={`font-mono-tabular text-sm font-bold ${theme.mutedTextClass}`}>
-              4s: {nonStriker?.fours ?? 0} · 6s: {nonStriker?.sixes ?? 0} · SR{' '}
-              {nonStriker?.strikeRate ?? '0.0'}
-            </p>
+            {nonStriker?.name ? (
+              <>
+                <p className={`text-xs font-extrabold uppercase tracking-widest ${theme.mutedTextClass}`}>
+                  NON-STRIKER
+                </p>
+                <h3 className={`font-display text-4xl font-extrabold truncate ${theme.titleTextClass}`}>
+                  {nonStriker.name}
+                </h3>
+                <p className="font-mono-tabular text-4xl font-extrabold" style={{ color: theme.secondaryAccent }}>
+                  {nonStriker.runs}
+                  <span className={`text-xl font-semibold ml-2 ${theme.mutedTextClass}`}>
+                    ({nonStriker.balls}b)
+                  </span>
+                </p>
+                <p className={`font-mono-tabular text-sm font-bold ${theme.mutedTextClass}`}>
+                  4s: {nonStriker.fours} · 6s: {nonStriker.sixes} · SR{' '}
+                  {nonStriker.strikeRate}
+                </p>
+              </>
+            ) : (
+              <p className={`text-sm font-semibold ${theme.mutedTextClass}`}>—</p>
+            )}
           </div>
         </div>
 
@@ -110,10 +122,10 @@ export const PartnershipCardGraphic: React.FC<{ data: OverlayRenderData }> = ({ 
         <div className="space-y-2">
           <div className="flex justify-between font-mono-tabular text-xs font-bold uppercase">
             <span style={{ color: theme.primaryAccent }}>
-              {striker.name} ({strikerShare}%)
+              {striker.name ? `${striker.name} (${strikerShare}%)` : ''}
             </span>
             <span style={{ color: theme.secondaryAccent }}>
-              {nonStriker?.name ?? 'Partner'} ({nonStrikerShare}%)
+              {nonStriker?.name ? `${nonStriker.name} (${nonStrikerShare}%)` : ''}
             </span>
           </div>
           <div className="h-3.5 w-full rounded-full overflow-hidden bg-black/40 border border-white/15 flex">

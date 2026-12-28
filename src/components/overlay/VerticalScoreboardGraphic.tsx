@@ -21,7 +21,9 @@ import {
 export const VerticalScoreboardGraphic: React.FC<{
   data: OverlayRenderData;
   activeAlert?: OverlayAnimationEvent | null;
-}> = ({ data, activeAlert }) => {
+  showRunRate?: boolean;
+  showRecentBalls?: boolean;
+}> = ({ data, activeAlert, showRunRate = true, showRecentBalls = true }) => {
   const { match, tournament, battingTeam, bowlingTeam, scoreState, settings } = data;
   const theme = resolveOverlayTheme(settings.overlayTheme);
   const fxPalette = getEventFxPalette(activeAlert?.type, theme.primaryAccent);
@@ -110,10 +112,10 @@ export const VerticalScoreboardGraphic: React.FC<{
             </p>
             <div className="flex items-baseline gap-3 mt-0.5">
               <motion.span
-                key={`vt-score-pop-${fxPalette && activeAlert ? activeAlert.eventId : 'idle'}`}
-                initial={fxPalette ? { scale: 1.07 } : false}
-                animate={{ scale: 1 }}
-                transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+                key={`vt-score-pop-${scoreState.runs}-${scoreState.wickets}-${fxPalette && activeAlert ? activeAlert.eventId : 'idle'}`}
+                initial={fxPalette ? { scale: 1.07, opacity: 0.9 } : { scale: 1.03, opacity: 0.85 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
                 className={`font-display text-[62px] font-extrabold leading-[0.9] tracking-tight tabular-nums origin-left will-change-transform ${theme.scoreTextClass}`}
               >
                 <AnimatedScoreTicker value={scoreState.runs} />
@@ -127,16 +129,18 @@ export const VerticalScoreboardGraphic: React.FC<{
           </div>
         </div>
 
-        <div className={`text-right font-mono-tabular text-sm space-y-1 shrink-0 ${theme.scoreTextClass}`}>
-          <p className="font-bold opacity-90">
-            CRR <strong className="text-lg ml-1">{scoreState.currentRunRate.toFixed(2)}</strong>
-          </p>
-          {scoreState.requiredRunRate !== undefined && (
+        {showRunRate && (
+          <div className={`text-right font-mono-tabular text-sm space-y-1 shrink-0 ${theme.scoreTextClass}`}>
             <p className="font-bold opacity-90">
-              RRR <strong className="text-lg ml-1">{scoreState.requiredRunRate.toFixed(2)}</strong>
+              CRR <strong className="text-lg ml-1">{scoreState.currentRunRate.toFixed(2)}</strong>
             </p>
-          )}
-        </div>
+            {scoreState.requiredRunRate !== undefined && (
+              <p className="font-bold opacity-90">
+                RRR <strong className="text-lg ml-1">{scoreState.requiredRunRate.toFixed(2)}</strong>
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="px-6 py-4 space-y-3.5">
@@ -154,18 +158,20 @@ export const VerticalScoreboardGraphic: React.FC<{
         {/* Batters & Bowler */}
         <div className="grid grid-cols-2 gap-4 text-base font-mono-tabular">
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className={`font-sans font-extrabold truncate flex items-center gap-1.5 ${theme.titleTextClass}`}>
-                <span style={{ color: theme.secondaryAccent }} className="text-xs leading-none">
-                  ▶
+            {striker.name && (
+              <div className="flex items-center justify-between gap-2">
+                <span className={`font-sans font-extrabold truncate flex items-center gap-1.5 ${theme.titleTextClass}`}>
+                  <span style={{ color: theme.secondaryAccent }} className="text-xs leading-none">
+                    ▶
+                  </span>
+                  <span className="truncate">{striker.name}</span>
                 </span>
-                <span className="truncate">{striker.name}</span>
-              </span>
-              <span className={`font-extrabold shrink-0 ${theme.titleTextClass}`}>
-                {striker.runs}({striker.balls})
-              </span>
-            </div>
-            {nonStriker && (
+                <span className={`font-extrabold shrink-0 ${theme.titleTextClass}`}>
+                  {striker.runs}({striker.balls})
+                </span>
+              </div>
+            )}
+            {nonStriker?.name && (
               <div className={`flex items-center justify-between gap-2 ${theme.mutedTextClass}`}>
                 <span className="font-sans font-semibold truncate pl-4">{nonStriker.name}</span>
                 <span className="font-bold shrink-0">
@@ -176,63 +182,67 @@ export const VerticalScoreboardGraphic: React.FC<{
           </div>
 
           <div className={`border-l ${theme.dividerClass} pl-4 flex flex-col justify-center`}>
-            <div className="flex items-center gap-3">
-              <HdTeamEmblem team={bowlingTeam} fallbackCode="BWL" size="sm" />
-              <div className="min-w-0">
-                <p className={`font-sans text-lg font-extrabold truncate leading-tight ${theme.titleTextClass}`}>
-                  {bowler.name}
-                </p>
-                <p style={{ color: theme.primaryAccent }} className="font-extrabold text-base">
-                  {bowler.wickets}-{bowler.runsConceded} ({bowler.overs})
-                </p>
+            {bowler.name && (
+              <div className="flex items-center gap-3">
+                <HdTeamEmblem team={bowlingTeam} fallbackCode="BWL" size="sm" />
+                <div className="min-w-0">
+                  <p className={`font-sans text-lg font-extrabold truncate leading-tight ${theme.titleTextClass}`}>
+                    {bowler.name}
+                  </p>
+                  <p style={{ color: theme.primaryAccent }} className="font-extrabold text-base">
+                    {bowler.wickets}-{bowler.runsConceded} ({bowler.overs})
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
 
         {/* This Over */}
-        <div
-          className={`pt-3 border-t ${theme.dividerClass} flex items-center justify-between gap-3`}
-        >
-          <span className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}>
-            {currentOverBalls.length === 0 ? 'NEW OVER' : 'THIS OVER'}
-          </span>
-          <div className="flex items-center gap-2 flex-wrap justify-end">
-            {visibleOverBalls.map((ball, i) => {
-              const isLatestFxBall = Boolean(fxPalette && i === visibleOverBalls.length - 1);
-              return (
-                <motion.span
-                  key={`${ball}-${i}-${scoreState.legalBalls}`}
-                  initial={false}
-                  animate={isLatestFxBall ? { scale: [1, 1.24, 1.08, 1] } : { scale: 1 }}
-                  transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                  style={
-                    isLatestFxBall && fxPalette
-                      ? { boxShadow: `0 0 0 3px ${fxPalette.accent}, 0 0 16px ${fxPalette.accent}` }
-                      : undefined
-                  }
-                  className={`min-w-9 h-9 px-2 rounded-full flex items-center justify-center font-mono-tabular text-sm font-extrabold border-2 will-change-transform ${getThemedBallBadgeTone(
-                    ball,
-                    theme
-                  )}`}
+        {showRecentBalls && (
+          <div
+            className={`pt-3 border-t ${theme.dividerClass} flex items-center justify-between gap-3`}
+          >
+            <span className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}>
+              {currentOverBalls.length === 0 ? 'NEW OVER' : 'THIS OVER'}
+            </span>
+            <div className="flex items-center gap-2 flex-wrap justify-end">
+              {visibleOverBalls.map((ball, i) => {
+                const isLatestFxBall = Boolean(fxPalette && i === visibleOverBalls.length - 1);
+                return (
+                  <motion.span
+                    key={`${ball}-${i}-${scoreState.legalBalls}`}
+                    initial={false}
+                    animate={isLatestFxBall ? { scale: [1, 1.24, 1.08, 1] } : { scale: 1 }}
+                    transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                    style={
+                      isLatestFxBall && fxPalette
+                        ? { boxShadow: `0 0 0 3px ${fxPalette.accent}, 0 0 16px ${fxPalette.accent}` }
+                        : undefined
+                    }
+                    className={`min-w-9 h-9 px-2 rounded-full flex items-center justify-center font-mono-tabular text-sm font-extrabold border-2 will-change-transform ${getThemedBallBadgeTone(
+                      ball,
+                      theme
+                    )}`}
+                  >
+                    {ball}
+                  </motion.span>
+                );
+              })}
+              {Array.from({ length: emptySlots }).map((_, idx) => (
+                <span
+                  key={`vt-slot-${idx}`}
+                  className={`w-9 h-9 rounded-full border-2 border-dashed flex items-center justify-center text-xs font-bold opacity-35 ${
+                    theme.isLight ? 'border-slate-500 text-slate-600' : 'border-white/40 text-white/60'
+                  }`}
+                  aria-hidden="true"
                 >
-                  {ball}
-                </motion.span>
-              );
-            })}
-            {Array.from({ length: emptySlots }).map((_, idx) => (
-              <span
-                key={`vt-slot-${idx}`}
-                className={`w-9 h-9 rounded-full border-2 border-dashed flex items-center justify-center text-xs font-bold opacity-35 ${
-                  theme.isLight ? 'border-slate-500 text-slate-600' : 'border-white/40 text-white/60'
-                }`}
-                aria-hidden="true"
-              >
-                ·
-              </span>
-            ))}
+                  ·
+                </span>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
       </motion.div>
     </div>

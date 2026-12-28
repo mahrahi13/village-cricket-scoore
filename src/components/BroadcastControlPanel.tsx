@@ -1,13 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Eye,
   ExternalLink,
+  Layers,
+  Monitor,
+  Palette,
   Radio,
   RotateCcw,
+  Save,
   Send,
   Settings2,
+  SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Tv,
 } from 'lucide-react';
@@ -22,10 +30,31 @@ import {
 import { LanguageSwitcher, useLanguage } from '../utils/LanguageContext';
 import { ObsCanvasStage } from './ObsOverlayPage';
 import {
+  ALL_VISIBILITY_KEYS,
   DEFAULT_OVERLAY_THEME,
+  DEFAULT_OVERLAY_VISIBILITY,
+  DEFAULT_TEMPLATE_ID,
+  OVERLAY_TEMPLATE_GROUPS,
   OVERLAY_THEME_LIST,
-  OverlayAnimationEvent,
-  OverlayRenderData,
+  TemplateMiniPreview,
+  VISIBILITY_CONTROL_GROUPS,
+  buildOverlayQueryParams,
+  getTemplatesByGroup,
+  isValidOverlayTemplateId,
+  playOverlayCueSound,
+  resolveEffectiveVisibility,
+  resolveOverlayTemplate,
+  resolveOverlayTheme,
+  type OverlayAnimationEvent,
+  type OverlayAnimationIntensity,
+  type OverlayAnimationIntensityMode,
+  type OverlayPlacement,
+  type OverlayRenderData,
+  type OverlaySizeMode,
+  type OverlayTemplateDefinition,
+  type OverlayTemplateGroupId,
+  type OverlayTemplateId,
+  type OverlayVisibilityConfig,
 } from './overlay';
 
 interface BroadcastControlPanelProps {
@@ -40,6 +69,40 @@ interface BroadcastControlPanelProps {
   onPublishSettings: (patch: Partial<BroadcastSettingsDoc>) => Promise<void> | void;
   onOpenObsOverlay: (matchId: string) => void;
   onOpenPublicLive?: (matchId: string) => void;
+}
+
+function normalizeVisibilityRecord(
+  raw?: Record<string, boolean> | Partial<OverlayVisibilityConfig>
+): Record<string, boolean> {
+  const full = resolveEffectiveVisibility(raw as Partial<OverlayVisibilityConfig> | undefined);
+  const out: Record<string, boolean> = {};
+  for (const k of ALL_VISIBILITY_KEYS) {
+    out[k] = full[k];
+  }
+  return out;
+}
+
+function hasSettingsDiff(a: BroadcastSettingsDoc, b: BroadcastSettingsDoc): boolean {
+  if (a.layoutMode !== b.layoutMode) return true;
+  if (a.activeOverlayGraphic !== b.activeOverlayGraphic) return true;
+  if (a.showSponsorBanner !== b.showSponsorBanner) return true;
+  if ((a.overlayTheme ?? DEFAULT_OVERLAY_THEME) !== (b.overlayTheme ?? DEFAULT_OVERLAY_THEME)) {
+    return true;
+  }
+  if ((a.templateId ?? '') !== (b.templateId ?? '')) return true;
+  if ((a.overlaySize ?? 'normal') !== (b.overlaySize ?? 'normal')) return true;
+  if ((a.overlayPlacement ?? 'center') !== (b.overlayPlacement ?? 'center')) return true;
+  if ((a.safeAreaPx ?? 40) !== (b.safeAreaPx ?? 40)) return true;
+  if ((a.animationIntensity ?? 'standard') !== (b.animationIntensity ?? 'standard')) return true;
+  if ((a.sponsorText ?? '') !== (b.sponsorText ?? '')) return true;
+  if ((a.spotlightPlayerId ?? '') !== (b.spotlightPlayerId ?? '')) return true;
+  if ((a.spotlightTeamId ?? '') !== (b.spotlightTeamId ?? '')) return true;
+  const va = normalizeVisibilityRecord(a.visibilityFlags);
+  const vb = normalizeVisibilityRecord(b.visibilityFlags);
+  for (const k of ALL_VISIBILITY_KEYS) {
+    if (va[k] !== vb[k]) return true;
+  }
+  return false;
 }
 
 export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
@@ -59,20 +122,39 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
   const [previewMode, setPreviewMode] = useState(false);
   const [draftSettings, setDraftSettings] = useState<BroadcastSettingsDoc>(liveSettings);
   const [previewAlert, setPreviewAlert] = useState<OverlayAnimationEvent | null>(null);
+  const [previewAspect, setPreviewAspect] = useState<'landscape' | 'vertical'>('landscape');
+  const [activeLibraryTab, setActiveLibraryTab] = useState<OverlayTemplateGroupId>('landscape');
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    identity: true,
+    score: true,
+    batters: false,
+    bowler: false,
+    recent: false,
+    events: false,
+    branding: false,
+    layout: true,
+  });
+  const [activeSection, setActiveSection] = useState<'designs' | 'controls' | 'triggers'>('designs');
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedCss, setCopiedCss] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false);
 
   const monitorContainerRef = useRef<HTMLDivElement | null>(null);
   const [monitorSize, setMonitorSize] = useState<{ w: number; h: number }>({ w: 480, h: 270 });
   const alertTimerRef = useRef<number | undefined>(undefined);
+  const feedbackTimerRef = useRef<number | undefined>(undefined);
 
   const canControlBroadcast = session?.role === 'ADMIN' || session?.role === 'SCORER';
 
+  const isDirty = useMemo(() => hasSettingsDiff(draftSettings, liveSettings), [draftSettings, liveSettings]);
+
   useEffect(() => {
-    if (!previewMode) {
+    if (!previewMode && !isDirty) {
       setDraftSettings(liveSettings);
     }
-  }, [liveSettings, previewMode]);
+  }, [liveSettings, previewMode, isDirty]);
 
   useEffect(() => {
     const el = monitorContainerRef.current;
@@ -89,15 +171,16 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
     const ro = new ResizeObserver(updateSize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [previewAspect]);
 
   useEffect(() => {
     return () => {
       if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+      if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
     };
   }, []);
 
-  const displayedSettings = previewMode ? draftSettings : liveSettings;
+  const displayedSettings = previewMode || isDirty ? draftSettings : liveSettings;
 
   const teamA = useMemo(() => teams.find((tm) => tm.id === match.teamAId), [teams, match.teamAId]);
   const teamB = useMemo(() => teams.find((tm) => tm.id === match.teamBId), [teams, match.teamBId]);
@@ -141,13 +224,40 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
   }
 
   const activeThemeId = displayedSettings.overlayTheme ?? DEFAULT_OVERLAY_THEME;
+  const activeThemeDef = resolveOverlayTheme(activeThemeId);
+  const activeTemplateId: OverlayTemplateId = isValidOverlayTemplateId(displayedSettings.templateId)
+    ? displayedSettings.templateId
+    : DEFAULT_TEMPLATE_ID;
+  const activeTemplateDef = resolveOverlayTemplate(activeTemplateId);
+
+  const effectiveVisibility = resolveEffectiveVisibility(
+    displayedSettings.visibilityFlags as Partial<OverlayVisibilityConfig> | undefined
+  );
+  const effectiveIntensityMode: OverlayAnimationIntensityMode =
+    displayedSettings.animationIntensity ?? 'standard';
+  const legacyIntensity: OverlayAnimationIntensity =
+    effectiveIntensityMode === 'standard' ? 'medium' : 'low';
+  const effectiveSize: OverlaySizeMode = displayedSettings.overlaySize ?? 'normal';
+  const effectivePlacement: OverlayPlacement = displayedSettings.overlayPlacement ?? 'center';
+  const effectiveSafeArea = displayedSettings.safeAreaPx ?? 40;
+  const effectiveSponsorText = displayedSettings.sponsorText ?? '';
+
   const layoutQuery =
     displayedSettings.layoutMode === 'LOWER_THIRD'
       ? 'lower-third'
       : displayedSettings.layoutMode;
-  const overlayUrlPath = `/overlay/${encodeURIComponent(match.id)}?layout=${encodeURIComponent(
-    layoutQuery
-  )}&theme=${encodeURIComponent(activeThemeId)}`;
+  const baseQuery = buildOverlayQueryParams(layoutQuery, activeThemeId, {
+    intensity: legacyIntensity,
+    soundEnabled,
+    showRunRate: effectiveVisibility.showCurrentRunRate || effectiveVisibility.showRequiredRunRate,
+    showRecentBalls: effectiveVisibility.showLastSixBalls || effectiveVisibility.showCurrentOverBalls,
+    showSponsorBug: displayedSettings.showSponsorBanner,
+  });
+  const overlayUrlPath = `/overlay/${encodeURIComponent(match.id)}?${baseQuery}${
+    isValidOverlayTemplateId(displayedSettings.templateId)
+      ? `&template=${encodeURIComponent(displayedSettings.templateId)}`
+      : ''
+  }`;
   const overlayUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}${overlayUrlPath}`
@@ -156,20 +266,106 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
   const obsCustomCss =
     'body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }';
 
+  const flashFeedback = (kind: 'ok' | 'err', text: string) => {
+    if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
+    setSaveFeedback({ kind, text });
+    feedbackTimerRef.current = window.setTimeout(() => setSaveFeedback(null), 3200);
+  };
+
   const showLocalMonitorAlert = (eventId: string, type: OverlayManualAnimationType) => {
     if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
     setPreviewAlert({ eventId, type });
+    if (soundEnabled) {
+      playOverlayCueSound(type);
+    }
     alertTimerRef.current = window.setTimeout(() => {
       setPreviewAlert(null);
-    }, 3600);
+    }, effectiveIntensityMode === 'subtle' ? 2400 : 3800);
   };
 
   const handlePatch = (patch: Partial<BroadcastSettingsDoc>) => {
-    if (previewMode) {
-      setDraftSettings((prev) => ({ ...prev, ...patch }));
+    setDraftSettings((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleSelectTemplate = (tpl: OverlayTemplateDefinition) => {
+    // Group 5 event cards trigger a temporary preview inside the monitor without replacing scoreboard template
+    if (tpl.groupId === 'events') {
+      const eventType: OverlayManualAnimationType = tpl.matchingEvent ?? 'SIX';
+      showLocalMonitorAlert(`tpl-preview-${Date.now()}`, eventType);
+      setActiveSection('designs');
       return;
     }
-    void onPublishSettings(patch);
+
+    const nextLayout: BroadcastSettingsDoc['layoutMode'] = tpl.recommendedLayout;
+    handlePatch({
+      templateId: tpl.id,
+      layoutMode: nextLayout,
+    });
+    if (tpl.aspect === '9:16') {
+      setPreviewAspect('vertical');
+    } else {
+      setPreviewAspect('landscape');
+    }
+  };
+
+  const handleToggleVisibilityField = (key: keyof OverlayVisibilityConfig, value: boolean) => {
+    const nextFlags = {
+      ...normalizeVisibilityRecord(displayedSettings.visibilityFlags),
+      [key]: value,
+    };
+    handlePatch({ visibilityFlags: nextFlags });
+  };
+
+  const handleSetGroupVisibility = (
+    keys: ReadonlyArray<keyof OverlayVisibilityConfig>,
+    value: boolean
+  ) => {
+    const nextFlags = {
+      ...normalizeVisibilityRecord(displayedSettings.visibilityFlags),
+    };
+    for (const k of keys) {
+      nextFlags[k] = value;
+    }
+    handlePatch({ visibilityFlags: nextFlags });
+  };
+
+  const handleSaveToObs = async () => {
+    setIsSaving(true);
+    try {
+      await onPublishSettings({
+        ...draftSettings,
+        visibilityFlags: normalizeVisibilityRecord(draftSettings.visibilityFlags),
+      });
+      setPreviewMode(false);
+      flashFeedback('ok', 'Saved & synced live to OBS overlay (সংরক্ষিত হয়েছে)।');
+    } catch (err) {
+      flashFeedback(
+        'err',
+        err instanceof Error ? err.message : 'Could not save overlay settings.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRestoreDefaults = () => {
+    setDraftSettings({
+      ...draftSettings,
+      layoutMode: '16:9',
+      activeOverlayGraphic: 'NONE',
+      showSponsorBanner: true,
+      overlayTheme: DEFAULT_OVERLAY_THEME,
+      templateId: DEFAULT_TEMPLATE_ID,
+      overlaySize: 'normal',
+      overlayPlacement: 'center',
+      safeAreaPx: 40,
+      animationIntensity: 'standard',
+      sponsorText: '',
+      visibilityFlags: { ...DEFAULT_OVERLAY_VISIBILITY },
+    });
+    setPreviewAspect('landscape');
+    setPreviewAlert(null);
+    flashFeedback('ok', 'Default preset loaded. Click Save to push to OBS.');
   };
 
   const handleTriggerAnimation = (animType: OverlayManualAnimationType) => {
@@ -191,19 +387,20 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
     });
   };
 
-  const handlePushPreviewLive = () => {
-    void onPublishSettings(draftSettings);
-    setPreviewMode(false);
-  };
-
   const handleTogglePreview = () => {
     if (!previewMode) {
-      setDraftSettings(liveSettings);
       setPreviewMode(true);
     } else {
       setDraftSettings(liveSettings);
       setPreviewAlert(null);
       setPreviewMode(false);
+    }
+  };
+
+  const handleImmediateGraphicOrSpotlight = (patch: Partial<BroadcastSettingsDoc>) => {
+    handlePatch(patch);
+    if (!previewMode) {
+      void onPublishSettings({ ...draftSettings, ...patch });
     }
   };
 
@@ -227,6 +424,10 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
     }
   };
 
+  const activeGroupMeta =
+    OVERLAY_TEMPLATE_GROUPS.find((g) => g.id === activeLibraryTab) ?? OVERLAY_TEMPLATE_GROUPS[0];
+  const groupTemplates = getTemplatesByGroup(activeLibraryTab);
+
   return (
     <section
       data-testid="broadcast-control-panel"
@@ -237,9 +438,14 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
         <div className="flex items-center gap-2 min-w-0">
           <Tv className="w-4 h-4 text-[#00D9FF] shrink-0" />
-          <h2 className="font-display text-lg font-bold text-white truncate">
-            {t('obsControls')}
-          </h2>
+          <div className="min-w-0">
+            <h2 className="font-display text-lg font-bold text-white leading-tight truncate">
+              {t('obsControls')}
+            </h2>
+            <p className="text-[11px] text-slate-400 truncate">
+              25 Templates · Hide/Show Controls · Transparent OBS Output
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -255,7 +461,7 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
             }`}
           >
             <Eye className="w-3.5 h-3.5" />
-            <span>{previewMode ? 'Previewing Draft' : 'Preview Mode'}</span>
+            <span>{previewMode ? 'Previewing Draft' : 'Preview'}</span>
           </button>
 
           <button
@@ -284,313 +490,763 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
         </div>
       )}
 
-      {/* Scaled 1920x1080 Broadcast Monitor */}
+      {/* Scaled Broadcast Monitor with Checkerboard Transparency & Landscape/Vertical Toggle */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="font-semibold text-slate-300 flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="font-semibold text-slate-200 flex items-center gap-1.5 min-w-0">
             <Radio
-              className={`w-3.5 h-3.5 ${previewMode ? 'text-[#FF8A24]' : 'text-[#00D9FF]'}`}
+              className={`w-3.5 h-3.5 shrink-0 ${
+                previewMode || isDirty ? 'text-[#FF8A24]' : 'text-[#00D9FF]'
+              }`}
             />
-            <span>
-              {previewMode
-                ? 'PREVIEW MONITOR (1920×1080 · Draft Not Live)'
-                : 'LIVE PROGRAM MONITOR (1920×1080)'}
+            <span className="truncate">
+              {previewMode || isDirty
+                ? 'DRAFT PREVIEW (Not yet saved to OBS)'
+                : 'LIVE PROGRAM MONITOR'}
             </span>
           </span>
-          <span className="font-mono-tabular text-slate-400">
-            {displayedSettings.layoutMode} · {displayedSettings.activeOverlayGraphic}
-          </span>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className="inline-flex rounded-lg border border-white/15 bg-[#071426] p-0.5">
+              <button
+                type="button"
+                data-testid="preview-aspect-landscape"
+                onClick={() => setPreviewAspect('landscape')}
+                className={`min-h-[26px] inline-flex items-center gap-1 px-2 rounded text-[10px] font-semibold cursor-pointer ${
+                  previewAspect === 'landscape'
+                    ? 'bg-[#00D9FF] text-[#071426]'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Monitor className="w-3 h-3" />
+                <span>1920×1080</span>
+              </button>
+              <button
+                type="button"
+                data-testid="preview-aspect-vertical"
+                onClick={() => setPreviewAspect('vertical')}
+                className={`min-h-[26px] inline-flex items-center gap-1 px-2 rounded text-[10px] font-semibold cursor-pointer ${
+                  previewAspect === 'vertical'
+                    ? 'bg-[#00D9FF] text-[#071426]'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Smartphone className="w-3 h-3" />
+                <span>1080×1920</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div
-          ref={monitorContainerRef}
-          data-testid="obs-preview-monitor"
-          style={{
-            backgroundImage:
-              'linear-gradient(45deg, #0b192d 25%, transparent 25%), linear-gradient(-45deg, #0b192d 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #0b192d 75%), linear-gradient(-45deg, transparent 75%, #0b192d 75%)',
-            backgroundSize: '18px 18px',
-            backgroundPosition: '0 0, 0 9px, 9px -9px, -9px 0',
-          }}
-          className={`w-full aspect-video rounded-xl bg-[#060f1d] border overflow-hidden flex items-center justify-center ${
-            previewMode ? 'border-[#FF8A24]' : 'border-white/15'
+          className={`w-full flex justify-center rounded-xl bg-[#040B16] border p-2 ${
+            previewMode || isDirty ? 'border-[#FF8A24]/80' : 'border-white/15'
           }`}
         >
-          <ObsCanvasStage
-            data={monitorData}
-            activeAlert={previewAlert}
-            themeOverride={activeThemeId}
-            containerWidth={monitorSize.w}
-            containerHeight={monitorSize.h}
-            forceLandscape1920
-          />
+          <div
+            ref={monitorContainerRef}
+            data-testid="obs-preview-monitor"
+            style={{
+              backgroundImage:
+                'linear-gradient(45deg, #0d1d34 25%, transparent 25%), linear-gradient(-45deg, #0d1d34 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #0d1d34 75%), linear-gradient(-45deg, transparent 75%, #0d1d34 75%)',
+              backgroundSize: '18px 18px',
+              backgroundPosition: '0 0, 0 9px, 9px -9px, -9px 0',
+            }}
+            className={`rounded-lg bg-[#060f1d] overflow-hidden flex items-center justify-center ${
+              previewAspect === 'vertical'
+                ? 'w-[216px] aspect-[9/16]'
+                : 'w-full aspect-video'
+            }`}
+          >
+            <ObsCanvasStage
+              data={monitorData}
+              activeAlert={previewAlert}
+              themeOverride={activeThemeId}
+              templateIdOverride={
+                isValidOverlayTemplateId(displayedSettings.templateId)
+                  ? displayedSettings.templateId
+                  : undefined
+              }
+              visibilityOverride={effectiveVisibility}
+              sizeOverride={effectiveSize}
+              placementOverride={effectivePlacement}
+              safeAreaOverride={effectiveSafeArea}
+              animationIntensityModeOverride={effectiveIntensityMode}
+              sponsorTextOverride={effectiveSponsorText}
+              intensityOverride={legacyIntensity}
+              showSponsorOverride={displayedSettings.showSponsorBanner}
+              containerWidth={monitorSize.w}
+              containerHeight={monitorSize.h}
+              forceLandscape1920={previewAspect === 'landscape'}
+              forcePortrait1080={previewAspect === 'vertical'}
+            />
+          </div>
         </div>
 
-        {previewMode && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              data-testid="push-preview-live-btn"
-              onClick={handlePushPreviewLive}
-              className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#00D9FF] text-[#071426] text-xs font-bold hover:bg-[#33E1FF] cursor-pointer"
+        {/* Active Preset Meta & Save / Apply / Restore Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1">
+          <span className="text-slate-300 truncate">
+            Active: <strong className="text-white">{activeTemplateDef.name}</strong> ·{' '}
+            <span className="text-[#00D9FF]">{activeThemeDef.name}</span>
+          </span>
+          {isDirty && (
+            <span
+              data-testid="unsaved-changes-badge"
+              className="text-[10px] font-bold uppercase tracking-wider text-[#FF8A24]"
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>Push Preview Live to OBS</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDraftSettings(liveSettings);
-                setPreviewAlert(null);
-              }}
-              className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-[#071426] text-xs font-semibold text-slate-200 hover:text-white cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
+              Unsaved changes
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="push-preview-live-btn"
+            disabled={isSaving}
+            onClick={() => void handleSaveToObs()}
+            className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#00D9FF] text-[#071426] text-xs font-bold hover:bg-[#33E1FF] disabled:opacity-60 cursor-pointer"
+          >
+            {isDirty ? <Send className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+            <span>{isSaving ? 'Saving...' : isDirty ? 'Apply & Save to OBS' : 'Save Overlay Design'}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="restore-overlay-defaults-btn"
+            onClick={handleRestoreDefaults}
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-[#071426] text-xs font-semibold text-slate-200 hover:text-white cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Restore Default</span>
+          </button>
+        </div>
+
+        {saveFeedback && (
+          <div
+            role="status"
+            data-testid="overlay-save-feedback"
+            className={`px-3 py-2 rounded-lg text-xs font-semibold border ${
+              saveFeedback.kind === 'ok'
+                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                : 'bg-red-500/15 border-red-400/40 text-red-200'
+            }`}
+          >
+            {saveFeedback.text}
           </div>
         )}
       </div>
 
-      {/* Overlay HD Design Theme Switcher */}
-      <div>
-        <div className="flex items-center justify-between mb-2">
-          <p className="text-xs text-slate-400">HD Overlay Design (10 Themes)</p>
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#00D9FF]">
-            1920×1080 Crisp
-          </span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[270px] overflow-y-auto pr-1">
-          {OVERLAY_THEME_LIST.map((theme) => {
-            const isSelected = activeThemeId === theme.id;
-            return (
-              <button
-                key={theme.id}
-                type="button"
-                data-testid={`theme-btn-${theme.id}`}
-                aria-pressed={isSelected}
-                onClick={() => handlePatch({ overlayTheme: theme.id })}
-                className={`min-h-[54px] p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-2.5 ${
-                  isSelected
-                    ? 'bg-[#163156] border-[#00D9FF] text-white'
-                    : 'bg-[#071426] border-white/12 text-slate-300 hover:border-white/30 hover:text-white'
-                }`}
-              >
-                <div className="flex flex-col gap-0.5 shrink-0 w-7">
-                  <span
-                    className="h-2.5 w-full rounded-sm border border-white/15"
-                    style={{ backgroundColor: theme.swatches[0] }}
+      {/* Console Sub-Navigation: Design Library | Hide/Show & Layout | Cards & Stingers */}
+      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#071426] border border-white/10">
+        {(
+          [
+            ['designs', 'Design Library', Layers],
+            ['controls', 'Hide/Show (A–H)', SlidersHorizontal],
+            ['triggers', 'Cards & Triggers', Sparkles],
+          ] as const
+        ).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            data-testid={`broadcast-tab-${id}`}
+            onClick={() => setActiveSection(id)}
+            className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+              activeSection === id
+                ? 'bg-[#163156] text-[#00D9FF] border border-[#00D9FF]/40'
+                : 'text-slate-300 hover:text-white border border-transparent'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* SECTION 1: 5-GROUP × 5-TEMPLATE DESIGN LIBRARY (25 TEMPLATES) */}
+      {activeSection === 'designs' && (
+        <div className="space-y-3" data-testid="design-library-section">
+          {/* 5 Group Tabs */}
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {OVERLAY_TEMPLATE_GROUPS.map((group) => {
+              const selected = activeLibraryTab === group.id;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  data-testid={`template-group-tab-${group.id}`}
+                  aria-pressed={selected}
+                  onClick={() => setActiveLibraryTab(group.id)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-left shrink-0 transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-[#00D9FF] border-[#00D9FF] text-[#071426]'
+                      : 'bg-[#071426] border-white/12 text-slate-300 hover:border-white/30 hover:text-white'
+                  }`}
+                >
+                  <p className="text-[11px] font-bold leading-tight whitespace-nowrap">
+                    {group.name}
+                  </p>
+                  <p
+                    className={`text-[10px] leading-tight whitespace-nowrap ${
+                      selected ? 'text-[#071426]/80 font-medium' : 'text-slate-400'
+                    }`}
+                  >
+                    {group.bengaliName}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="text-[11px] text-slate-300">{activeGroupMeta.description}</p>
+
+          {/* 5 Template Cards for Selected Group */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {groupTemplates.map((tpl) => {
+              const isActive =
+                tpl.groupId !== 'events' && displayedSettings.templateId === tpl.id;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  data-testid={`template-card-${tpl.id}`}
+                  aria-pressed={isActive}
+                  onClick={() => handleSelectTemplate(tpl)}
+                  className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex flex-col gap-2 ${
+                    isActive
+                      ? 'bg-[#163156] border-[#00D9FF]'
+                      : 'bg-[#071426] border-white/12 hover:border-[#00D9FF]/50'
+                  }`}
+                >
+                  <TemplateMiniPreview
+                    templateId={tpl.previewKind}
+                    accent={activeThemeDef.swatches[1]}
+                    secondary={activeThemeDef.swatches[2]}
                   />
-                  <div className="flex gap-0.5">
-                    <span
-                      className="h-2 flex-1 rounded-sm"
-                      style={{ backgroundColor: theme.swatches[1] }}
-                    />
-                    <span
-                      className="h-2 flex-1 rounded-sm"
-                      style={{ backgroundColor: theme.swatches[2] }}
-                    />
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-white truncate">{tpl.name}</p>
+                      {isActive ? (
+                        <span className="text-[10px] font-bold text-[#00D9FF] uppercase shrink-0">
+                          Active
+                        </span>
+                      ) : tpl.groupId === 'events' ? (
+                        <span className="text-[10px] font-semibold text-[#FF8A24] shrink-0">
+                          Preview
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-mono-tabular text-slate-400 shrink-0">
+                          {tpl.aspect}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-[#00D9FF]/85 truncate">{tpl.bengaliName}</p>
+                    <p className="text-[10px] text-slate-400 line-clamp-2 leading-snug">
+                      {tpl.description}
+                    </p>
                   </div>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold leading-tight truncate">{theme.name}</p>
-                  <p className="text-[10px] text-slate-400 leading-tight truncate mt-0.5">
-                    {theme.bengaliName}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Independent Color Theme Switcher (11 Themes) */}
+          <div className="pt-3 border-t border-white/10 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <Palette className="w-3.5 h-3.5 text-[#00D9FF]" />
+                <span>Color Theme ({OVERLAY_THEME_LIST.length} Palettes)</span>
+              </span>
+              <span className="text-[10px] text-slate-400">Works on every template</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[240px] overflow-y-auto pr-1">
+              {OVERLAY_THEME_LIST.map((theme) => {
+                const isSelected = activeThemeId === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    data-testid={`theme-btn-${theme.id}`}
+                    aria-pressed={isSelected}
+                    onClick={() => handlePatch({ overlayTheme: theme.id })}
+                    className={`min-h-[50px] p-2 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-2.5 ${
+                      isSelected
+                        ? 'bg-[#163156] border-[#00D9FF] text-white'
+                        : 'bg-[#071426] border-white/12 text-slate-300 hover:border-white/30 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-0.5 shrink-0 w-7">
+                      <span
+                        className="h-2.5 w-full rounded-sm border border-white/15"
+                        style={{ backgroundColor: theme.swatches[0] }}
+                      />
+                      <div className="flex gap-0.5">
+                        <span
+                          className="h-2 flex-1 rounded-sm"
+                          style={{ backgroundColor: theme.swatches[1] }}
+                        />
+                        <span
+                          className="h-2 flex-1 rounded-sm"
+                          style={{ backgroundColor: theme.swatches[2] }}
+                        />
+                      </div>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold leading-tight truncate">{theme.name}</p>
+                      <p className="text-[10px] text-slate-400 leading-tight truncate mt-0.5">
+                        {theme.bengaliName}
+                      </p>
+                    </div>
+                    {isSelected && <Check className="w-3.5 h-3.5 text-[#00D9FF] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 2: GROUPED HIDE/SHOW CONTROLS (A–G) & LAYOUT/APPEARANCE (H) */}
+      {activeSection === 'controls' && (
+        <div className="space-y-2.5" data-testid="visibility-controls-section">
+          {/* Group H: Layout & Appearance */}
+          <div className="rounded-xl bg-[#071426] border border-[#00D9FF]/25 overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={Boolean(expandedGroups.layout)}
+              onClick={() =>
+                setExpandedGroups((prev) => ({ ...prev, layout: !prev.layout }))
+              }
+              className="w-full min-h-[46px] px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-white/5"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-5 h-5 rounded bg-[#00D9FF]/15 text-[#00D9FF] text-[10px] font-bold flex items-center justify-center shrink-0">
+                  H
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white truncate">
+                    Layout & Appearance · লেআউট ও সাইজ
+                  </p>
+                  <p className="text-[10px] text-slate-400 truncate">
+                    Canvas ratio, scale, alignment, safe margin, animation intensity & sponsor text.
                   </p>
                 </div>
-                {isSelected && <Check className="w-3.5 h-3.5 text-[#00D9FF] shrink-0" />}
-              </button>
+              </div>
+              {expandedGroups.layout ? (
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+            </button>
+
+            {expandedGroups.layout && (
+              <div className="px-3 pb-3 pt-1 border-t border-white/10 space-y-3">
+                {/* Legacy/Quick Aspect Mode */}
+                <div className="space-y-1">
+                  <p className="text-[11px] font-semibold text-slate-300">Canvas Aspect Ratio</p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        ['16:9', 'Main 16:9'],
+                        ['LOWER_THIRD', 'Lower Third'],
+                        ['9:16', 'Vertical 9:16'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        data-testid={`layout-btn-${mode}`}
+                        onClick={() => {
+                          handlePatch({ layoutMode: mode });
+                          setPreviewAspect(mode === '9:16' ? 'vertical' : 'landscape');
+                        }}
+                        className={`min-h-[36px] px-2 text-[11px] font-semibold rounded-lg transition-colors cursor-pointer ${
+                          displayedSettings.layoutMode === mode
+                            ? 'bg-[#00D9FF] text-[#071426]'
+                            : 'bg-[#10233D] border border-white/12 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Size & Placement */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold text-slate-300">Size (সাইজ)</p>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['compact', 'normal', 'large'] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          data-testid={`size-btn-${sz}`}
+                          onClick={() => handlePatch({ overlaySize: sz })}
+                          className={`min-h-[34px] rounded-lg text-[11px] font-semibold capitalize cursor-pointer ${
+                            effectiveSize === sz
+                              ? 'bg-[#00D9FF] text-[#071426]'
+                              : 'bg-[#10233D] border border-white/12 text-slate-300'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold text-slate-300">Placement (অবস্থান)</p>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['left', 'center', 'right'] as const).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          data-testid={`placement-btn-${pos}`}
+                          onClick={() => handlePatch({ overlayPlacement: pos })}
+                          className={`min-h-[34px] rounded-lg text-[11px] font-semibold capitalize cursor-pointer ${
+                            effectivePlacement === pos
+                              ? 'bg-[#00D9FF] text-[#071426]'
+                              : 'bg-[#10233D] border border-white/12 text-slate-300'
+                          }`}
+                        >
+                          {pos}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Animation Intensity */}
+                <div className="space-y-1">
+                  <p className="text-[11px] font-semibold text-slate-300">
+                    Animation Intensity (এনিমেশন মাত্রা)
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['off', 'subtle', 'standard'] as const).map((level) => (
+                      <button
+                        key={level}
+                        type="button"
+                        data-testid={`intensity-btn-${level}`}
+                        onClick={() => handlePatch({ animationIntensity: level })}
+                        className={`min-h-[34px] rounded-lg text-[11px] font-semibold capitalize cursor-pointer ${
+                          effectiveIntensityMode === level
+                            ? 'bg-[#FF8A24] text-[#071426]'
+                            : 'bg-[#10233D] border border-white/12 text-slate-300'
+                        }`}
+                      >
+                        {level}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Safe-area spacing */}
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-slate-300">Safe-Area Padding</span>
+                    <span className="font-mono-tabular text-[#00D9FF]">{effectiveSafeArea}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={96}
+                    step={4}
+                    data-testid="safe-area-slider"
+                    value={effectiveSafeArea}
+                    onChange={(e) => handlePatch({ safeAreaPx: Number(e.target.value) })}
+                    className="w-full accent-[#00D9FF]"
+                  />
+                </label>
+
+                {/* Sponsor text */}
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-300">
+                    Sponsor Text / Banner (Optional)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    data-testid="sponsor-text-input"
+                    value={effectiveSponsorText}
+                    onChange={(e) => handlePatch({ sponsorText: e.target.value })}
+                    placeholder="e.g. Powered by Local Club Committee"
+                    className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#10233D] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#00D9FF]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer min-h-[34px]">
+                  <span>Show Top Tournament / Sponsor Bug</span>
+                  <input
+                    type="checkbox"
+                    checked={displayedSettings.showSponsorBanner}
+                    onChange={(e) => handlePatch({ showSponsorBanner: e.target.checked })}
+                    className="w-5 h-5 accent-[#00D9FF]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer min-h-[34px]">
+                  <span>Optional Cue Sound (Default Off)</span>
+                  <input
+                    type="checkbox"
+                    data-testid="obs-sound-toggle"
+                    checked={soundEnabled}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSoundEnabled(checked);
+                      if (checked) playOverlayCueSound('FOUR');
+                    }}
+                    className="w-5 h-5 accent-[#00D9FF]"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* Groups A–G: Collapsible Visibility Controls */}
+          {VISIBILITY_CONTROL_GROUPS.map((group) => {
+            const isOpen = Boolean(expandedGroups[group.id]);
+            const keys = group.fields.map((f) => f.key);
+            const onCount = keys.filter((k) => effectiveVisibility[k]).length;
+            return (
+              <div
+                key={group.id}
+                data-testid={`vis-group-${group.id}`}
+                className="rounded-xl bg-[#071426] border border-white/12 overflow-hidden"
+              >
+                <div className="flex items-center gap-2 pr-2">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() =>
+                      setExpandedGroups((prev) => ({ ...prev, [group.id]: !prev[group.id] }))
+                    }
+                    className="flex-1 min-h-[46px] px-3 py-2 flex items-center gap-2 text-left cursor-pointer hover:bg-white/5 min-w-0"
+                  >
+                    <span className="w-5 h-5 rounded bg-white/10 text-slate-100 text-[10px] font-bold flex items-center justify-center shrink-0">
+                      {group.code}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-bold text-white truncate">
+                          {group.title} · {group.bengaliTitle}
+                        </p>
+                        <span className="text-[10px] font-mono-tabular text-[#00D9FF] shrink-0">
+                          {onCount}/{keys.length}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-400 truncate">{group.description}</p>
+                    </div>
+                    {isOpen ? (
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                </div>
+
+                {isOpen && (
+                  <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-1.5">
+                    <div className="flex items-center justify-end gap-2 pb-1">
+                      <button
+                        type="button"
+                        data-testid={`vis-show-all-${group.id}`}
+                        onClick={() => handleSetGroupVisibility(keys, true)}
+                        className="text-[10px] font-bold text-[#00D9FF] hover:underline cursor-pointer"
+                      >
+                        Show all
+                      </button>
+                      <span className="text-slate-600">·</span>
+                      <button
+                        type="button"
+                        data-testid={`vis-hide-all-${group.id}`}
+                        onClick={() => handleSetGroupVisibility(keys, false)}
+                        className="text-[10px] font-bold text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        Hide all
+                      </button>
+                    </div>
+
+                    {group.fields.map((field) => (
+                      <label
+                        key={field.key}
+                        className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer min-h-[36px] px-2 rounded-lg hover:bg-white/5"
+                      >
+                        <span className="min-w-0">
+                          <span className="font-medium">{field.label}</span>
+                          <span className="text-[10px] text-slate-400 ml-1.5">
+                            ({field.bengaliLabel})
+                          </span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          data-testid={`vis-toggle-${field.key}`}
+                          checked={effectiveVisibility[field.key]}
+                          onChange={(e) => handleToggleVisibilityField(field.key, e.target.checked)}
+                          className="w-4 h-4 accent-[#00D9FF] shrink-0"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
-      </div>
+      )}
 
-      {/* Layout Aspect Switcher */}
-      <div>
-        <p className="text-xs text-slate-400 mb-2">Scoreboard Layout</p>
-        <div className="grid grid-cols-3 gap-2">
-          {(
-            [
-              ['16:9', 'Main 16:9'],
-              ['LOWER_THIRD', 'Lower Third'],
-              ['9:16', 'Vertical 9:16'],
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              data-testid={`layout-btn-${mode}`}
-              onClick={() => handlePatch({ layoutMode: mode })}
-              className={`min-h-[42px] py-2 px-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
-                displayedSettings.layoutMode === mode
-                  ? 'bg-[#00D9FF] text-[#071426]'
-                  : 'bg-[#071426] border border-white/15 text-slate-300 hover:text-white'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Card & Summary Overlays */}
-      <div>
-        <p className="text-xs text-slate-400 mb-2">Broadcast Graphic Card</p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {(
-            [
-              ['NONE', 'Scoreboard Only'],
-              ['MATCH_INTRO', 'Match Intro'],
-              ['TOSS', 'Toss Result'],
-              ['OVER_COMPLETE', 'Over Complete'],
-              ['INNINGS_BREAK', 'Innings Break'],
-              ['PARTNERSHIP', 'Partnership (2)'],
-              ['PLAYER_CARD', 'Player Card (1)'],
-              ['BOWLER_CARD', 'Bowler Card'],
-              ['SQUAD_LIST', 'Team Squad XI'],
-              ['RESULT', 'Match Result'],
-              ['POTM', 'Player of Match'],
-            ] as ReadonlyArray<readonly [OverlayGraphicMode, string]>
-          ).map(([graphic, label]) => (
-            <button
-              key={graphic}
-              type="button"
-              data-testid={`graphic-btn-${graphic}`}
-              onClick={() => handlePatch({ activeOverlayGraphic: graphic })}
-              className={`min-h-[42px] py-2 px-2.5 text-xs font-medium rounded-xl transition-colors cursor-pointer ${
-                displayedSettings.activeOverlayGraphic === graphic
-                  ? 'bg-[#FF8A24] text-[#071426] font-semibold'
-                  : 'bg-[#071426] border border-white/15 text-slate-300 hover:text-white'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Admin On-Demand Spotlight Pickers */}
-      <div className="p-3 rounded-xl bg-[#071426] border border-[#00D9FF]/20 space-y-2.5">
-        <p className="text-[11px] font-bold text-[#00D9FF] uppercase tracking-wider">
-          Spotlight Picker (যেকোনো প্লেয়ার বা টিম লিস্ট)
-        </p>
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Spotlight Player"
-              data-testid="spotlight-player-select"
-              value={displayedSettings.spotlightPlayerId ?? ''}
-              onChange={(e) => {
-                const pid = e.target.value || undefined;
-                handlePatch({ spotlightPlayerId: pid });
-              }}
-              className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#10233D] border border-white/15 text-xs text-white focus:outline-none focus:border-[#00D9FF]"
-            >
-              <option value="">Select Player (Team A / Team B)</option>
-              {players
-                .filter((p) => p.teamId === match.teamAId || p.teamId === match.teamBId)
-                .map((p) => {
-                  const tm = teams.find((x) => x.id === p.teamId);
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {p.name} · {tm?.shortCode ?? 'TM'} ({p.role})
-                    </option>
-                  );
-                })}
-            </select>
-            <button
-              type="button"
-              data-testid="show-selected-player-btn"
-              onClick={() => handlePatch({ activeOverlayGraphic: 'PLAYER_CARD' })}
-              className="min-h-[38px] px-3 rounded-lg bg-[#00D9FF] text-[#071426] text-[11px] font-bold hover:bg-[#33E1FF] cursor-pointer shrink-0"
-            >
-              Show
-            </button>
+      {/* SECTION 3: CARDS, SPOTLIGHT & EVENT STINGERS */}
+      {activeSection === 'triggers' && (
+        <div className="space-y-4">
+          {/* Card & Summary Overlays */}
+          <div>
+            <p className="text-xs text-slate-400 mb-2">Broadcast Graphic Card (Persistent)</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  ['NONE', 'Scoreboard Only'],
+                  ['MATCH_INTRO', 'Match Intro'],
+                  ['TOSS', 'Toss Result'],
+                  ['OVER_COMPLETE', 'Over Complete'],
+                  ['INNINGS_BREAK', 'Innings Break'],
+                  ['PARTNERSHIP', 'Partnership (2)'],
+                  ['PLAYER_CARD', 'Player Card (1)'],
+                  ['BOWLER_CARD', 'Bowler Card'],
+                  ['SQUAD_LIST', 'Team Squad XI'],
+                  ['RESULT', 'Match Result'],
+                  ['POTM', 'Player of Match'],
+                ] as ReadonlyArray<readonly [OverlayGraphicMode, string]>
+              ).map(([graphic, label]) => (
+                <button
+                  key={graphic}
+                  type="button"
+                  data-testid={`graphic-btn-${graphic}`}
+                  onClick={() => handleImmediateGraphicOrSpotlight({ activeOverlayGraphic: graphic })}
+                  className={`min-h-[40px] py-2 px-2.5 text-xs font-medium rounded-xl transition-colors cursor-pointer ${
+                    displayedSettings.activeOverlayGraphic === graphic
+                      ? 'bg-[#FF8A24] text-[#071426] font-semibold'
+                      : 'bg-[#071426] border border-white/15 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              data-testid="show-teama-squad-btn"
-              onClick={() =>
-                handlePatch({
-                  spotlightTeamId: match.teamAId,
-                  activeOverlayGraphic: 'SQUAD_LIST',
-                })
-              }
-              className="min-h-[38px] px-2.5 rounded-lg bg-[#10233D] border border-white/15 text-[11px] font-semibold text-white hover:border-[#00D9FF]/60 cursor-pointer truncate"
-            >
-              XI: {teamA?.shortCode ?? 'Team A'} List
-            </button>
-            <button
-              type="button"
-              data-testid="show-teamb-squad-btn"
-              onClick={() =>
-                handlePatch({
-                  spotlightTeamId: match.teamBId,
-                  activeOverlayGraphic: 'SQUAD_LIST',
-                })
-              }
-              className="min-h-[38px] px-2.5 rounded-lg bg-[#10233D] border border-white/15 text-[11px] font-semibold text-white hover:border-[#00D9FF]/60 cursor-pointer truncate"
-            >
-              XI: {teamB?.shortCode ?? 'Team B'} List
-            </button>
+          {/* Admin On-Demand Spotlight Pickers */}
+          <div className="p-3 rounded-xl bg-[#071426] border border-[#00D9FF]/20 space-y-2.5">
+            <p className="text-[11px] font-bold text-[#00D9FF] uppercase tracking-wider">
+              Spotlight Picker (যেকোনো প্লেয়ার বা টিম লিস্ট)
+            </p>
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Spotlight Player"
+                  data-testid="spotlight-player-select"
+                  value={displayedSettings.spotlightPlayerId ?? ''}
+                  onChange={(e) => {
+                    const pid = e.target.value || undefined;
+                    handleImmediateGraphicOrSpotlight({ spotlightPlayerId: pid });
+                  }}
+                  className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#10233D] border border-white/15 text-xs text-white focus:outline-none focus:border-[#00D9FF]"
+                >
+                  <option value="">Select Player (Team A / Team B)</option>
+                  {players
+                    .filter((p) => p.teamId === match.teamAId || p.teamId === match.teamBId)
+                    .map((p) => {
+                      const tm = teams.find((x) => x.id === p.teamId);
+                      return (
+                        <option key={p.id} value={p.id}>
+                          {p.name} · {tm?.shortCode ?? 'TM'} ({p.role})
+                        </option>
+                      );
+                    })}
+                </select>
+                <button
+                  type="button"
+                  data-testid="show-selected-player-btn"
+                  onClick={() => handleImmediateGraphicOrSpotlight({ activeOverlayGraphic: 'PLAYER_CARD' })}
+                  className="min-h-[38px] px-3 rounded-lg bg-[#00D9FF] text-[#071426] text-[11px] font-bold hover:bg-[#33E1FF] cursor-pointer shrink-0"
+                >
+                  Show
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="show-teama-squad-btn"
+                  onClick={() =>
+                    handleImmediateGraphicOrSpotlight({
+                      spotlightTeamId: match.teamAId,
+                      activeOverlayGraphic: 'SQUAD_LIST',
+                    })
+                  }
+                  className="min-h-[38px] px-2.5 rounded-lg bg-[#10233D] border border-white/15 text-[11px] font-semibold text-white hover:border-[#00D9FF]/60 cursor-pointer truncate"
+                >
+                  XI: {teamA?.shortCode ?? 'Team A'} List
+                </button>
+                <button
+                  type="button"
+                  data-testid="show-teamb-squad-btn"
+                  onClick={() =>
+                    handleImmediateGraphicOrSpotlight({
+                      spotlightTeamId: match.teamBId,
+                      activeOverlayGraphic: 'SQUAD_LIST',
+                    })
+                  }
+                  className="min-h-[38px] px-2.5 rounded-lg bg-[#10233D] border border-white/15 text-[11px] font-semibold text-white hover:border-[#00D9FF]/60 cursor-pointer truncate"
+                >
+                  XI: {teamB?.shortCode ?? 'Team B'} List
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Stinger Animation Triggers */}
+          <div>
+            <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-2">
+              <Sparkles className="w-3.5 h-3.5 text-[#00D9FF]" />
+              <span>Trigger Event Stinger (Auto-Hides)</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  ['FOUR', 'Four (4)'],
+                  ['SIX', 'Six (6)'],
+                  ['NO_BALL', 'No Ball'],
+                  ['WICKET', 'Wicket'],
+                  ['OVER_COMPLETE', 'Over End'],
+                  ['NEW_BATTER', 'New Batter'],
+                  ['NEW_BOWLER', 'New Bowler'],
+                  ['INNINGS_BREAK', 'Innings Break'],
+                  ['MATCH_RESULT', 'Win Celebration'],
+                ] as ReadonlyArray<readonly [OverlayManualAnimationType, string]>
+              ).map(([anim, label]) => (
+                <button
+                  key={anim}
+                  type="button"
+                  data-testid={`anim-btn-${anim}`}
+                  onClick={() => handleTriggerAnimation(anim)}
+                  className={`min-h-[40px] py-1.5 px-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                    anim === 'MATCH_RESULT'
+                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/35 hover:text-amber-100'
+                      : 'bg-[#071426] border-white/15 text-slate-100 hover:border-[#00D9FF]/60 hover:text-[#00D9FF]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Stinger Animation Triggers */}
-      <div>
-        <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-2">
-          <Sparkles className="w-3.5 h-3.5 text-[#00D9FF]" />
-          <span>Trigger Event Stinger (Auto-Hides)</span>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {(
-            [
-              ['FOUR', 'Four (4)'],
-              ['SIX', 'Six (6)'],
-              ['NO_BALL', 'No Ball'],
-              ['WICKET', 'Wicket'],
-              ['OVER_COMPLETE', 'Over End'],
-              ['NEW_BATTER', 'New Batter'],
-              ['NEW_BOWLER', 'New Bowler'],
-              ['INNINGS_BREAK', 'Innings Break'],
-              ['MATCH_RESULT', 'Win Celebration'],
-            ] as ReadonlyArray<readonly [OverlayManualAnimationType, string]>
-          ).map(([anim, label]) => (
-            <button
-              key={anim}
-              type="button"
-              data-testid={`anim-btn-${anim}`}
-              onClick={() => handleTriggerAnimation(anim)}
-              className={`min-h-[40px] py-1.5 px-2 rounded-xl border text-xs font-semibold cursor-pointer ${
-                anim === 'MATCH_RESULT'
-                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/35 hover:text-amber-100'
-                  : 'bg-[#071426] border-white/15 text-slate-100 hover:border-[#00D9FF]/60 hover:text-[#00D9FF]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Tournament Bug Toggle & OBS URL Copy */}
-      <div className="pt-3 border-t border-white/10 space-y-3">
-        <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer min-h-[36px]">
-          <span>Show Tournament Sponsor Bug</span>
-          <input
-            type="checkbox"
-            checked={displayedSettings.showSponsorBanner}
-            onChange={(e) => handlePatch({ showSponsorBanner: e.target.checked })}
-            className="w-5 h-5 accent-[#00D9FF]"
-          />
-        </label>
-
+      {/* OBS URL Copy & Full HD Browser Source Guide (Always visible) */}
+      <div className="pt-3 border-t border-white/10 space-y-2.5">
         <div className="p-2.5 rounded-xl bg-[#071426] border border-white/10 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              OBS Browser Source (1920 × 1080)
+              OBS Browser Source ({previewAspect === 'vertical' ? '1080 × 1920' : '1920 × 1080'})
             </p>
             <p className="font-mono-tabular text-[11px] text-slate-200 truncate">{overlayUrl}</p>
           </div>
@@ -605,7 +1261,6 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
           </button>
         </div>
 
-        {/* Full HD OBS Browser Source Settings Guide */}
         <div
           data-testid="obs-hd-guide"
           className="p-3 rounded-xl bg-[#071426] border border-[#00D9FF]/25 space-y-2.5"
@@ -617,11 +1272,15 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
             <div className="px-2 py-1.5 rounded-lg bg-[#10233D] border border-white/10 flex justify-between gap-2">
               <span className="text-slate-400">Width</span>
-              <span className="font-mono-tabular font-bold text-white">1920</span>
+              <span className="font-mono-tabular font-bold text-white">
+                {previewAspect === 'vertical' ? '1080' : '1920'}
+              </span>
             </div>
             <div className="px-2 py-1.5 rounded-lg bg-[#10233D] border border-white/10 flex justify-between gap-2">
               <span className="text-slate-400">Height</span>
-              <span className="font-mono-tabular font-bold text-white">1080</span>
+              <span className="font-mono-tabular font-bold text-white">
+                {previewAspect === 'vertical' ? '1920' : '1080'}
+              </span>
             </div>
             <div className="px-2 py-1.5 rounded-lg bg-[#10233D] border border-white/10 flex justify-between gap-2">
               <span className="text-slate-400">Custom FPS</span>
@@ -647,7 +1306,7 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
             </button>
           </div>
           <p className="text-[10px] text-slate-400 leading-relaxed">
-            OBS-এ Browser Source খুলে ডিফল্ট 800×600 বদলে 1920×1080 দিন এবং “Use custom frame rate” চালু করে 60 দিন। এতে স্কোরবোর্ড ও এনিমেশন Full HD ক্রিস্টাল-ক্লিয়ার দেখাবে।
+            OBS-এ Browser Source খুলে ডিফল্ট 800×600 বদলে 1920×1080 (ভার্টিকাল লাইভ হলে 1080×1920) দিন এবং “Use custom frame rate” চালু করে 60 দিন।
           </p>
         </div>
       </div>

@@ -135,26 +135,28 @@ export const FourAnimationGraphic: React.FC<{ data: OverlayRenderData }> = ({ da
           CRACKING FOUR!
         </motion.h2>
 
-        <div className="flex items-center gap-4 pt-1 font-mono-tabular">
-          <span
-            className={`text-2xl font-extrabold ${
-              theme.isLight ? 'text-[#0B1D3A]' : 'text-white'
-            }`}
-          >
-            {striker.name}
-          </span>
-          <span
-            style={{ background: theme.isLight ? '#E0F2FE' : 'rgba(255,255,255,0.12)' }}
-            className={`px-3 py-1 rounded-lg text-lg font-bold ${
-              theme.isLight ? 'text-[#0369A1]' : accentLight
-            }`}
-          >
-            {striker.runs}* ({striker.balls})
-          </span>
-          <span className={`text-base font-semibold ${theme.mutedTextClass}`}>
-            {striker.fours} Fours · SR {striker.strikeRate}
-          </span>
-        </div>
+        {striker.name && (
+          <div className="flex items-center gap-4 pt-1 font-mono-tabular">
+            <span
+              className={`text-2xl font-extrabold ${
+                theme.isLight ? 'text-[#0B1D3A]' : 'text-white'
+              }`}
+            >
+              {striker.name}
+            </span>
+            <span
+              style={{ background: theme.isLight ? '#E0F2FE' : 'rgba(255,255,255,0.12)' }}
+              className={`px-3 py-1 rounded-lg text-lg font-bold ${
+                theme.isLight ? 'text-[#0369A1]' : accentLight
+              }`}
+            >
+              {striker.runs}* ({striker.balls})
+            </span>
+            <span className={`text-base font-semibold ${theme.mutedTextClass}`}>
+              {striker.fours} Fours · SR {striker.strikeRate}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Animated draining duration accent bar */}

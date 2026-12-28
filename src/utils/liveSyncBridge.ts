@@ -25,6 +25,10 @@ export function engineStateToScoreStateDoc(
     ? `${Math.floor(bowler.legalBalls / 6)}.${bowler.legalBalls % 6}`
     : undefined;
 
+  const strikerName = striker?.name?.trim() ?? '';
+  const nonStrikerName = nonStriker?.name?.trim() ?? '';
+  const bowlerName = bowler?.name?.trim() ?? '';
+
   return {
     matchId: state.matchId,
     status: isCompleted
@@ -44,27 +48,27 @@ export function engineStateToScoreStateDoc(
     requiredRunRate: state.requiredRunRate,
     partnershipRuns: state.partnershipRuns,
     partnershipBalls: state.partnershipBalls,
-    ...(striker
+    ...(striker && strikerName
       ? {
-          strikerName: striker.name,
+          strikerName,
           strikerRuns: striker.runs,
           strikerBalls: striker.balls,
           strikerFours: striker.fours,
           strikerSixes: striker.sixes,
         }
       : {}),
-    ...(nonStriker
+    ...(nonStriker && nonStrikerName
       ? {
-          nonStrikerName: nonStriker.name,
+          nonStrikerName,
           nonStrikerRuns: nonStriker.runs,
           nonStrikerBalls: nonStriker.balls,
           nonStrikerFours: nonStriker.fours,
           nonStrikerSixes: nonStriker.sixes,
         }
       : {}),
-    ...(bowler
+    ...(bowler && bowlerName
       ? {
-          bowlerName: bowler.name,
+          bowlerName,
           bowlerOvers,
           bowlerMaidens: bowler.maidens,
           bowlerRuns: bowler.runsConceded,
@@ -76,8 +80,8 @@ export function engineStateToScoreStateDoc(
     ...(state.lastCompletedOverBalls?.length
       ? { lastCompletedOverBalls: state.lastCompletedOverBalls.slice(-16) }
       : {}),
-    ...(state.lastCompletedOverBowler
-      ? { lastCompletedOverBowler: state.lastCompletedOverBowler }
+    ...(state.lastCompletedOverBowler?.trim()
+      ? { lastCompletedOverBowler: state.lastCompletedOverBowler.trim() }
       : {}),
     ...(state.lastCompletedOverRuns !== undefined
       ? { lastCompletedOverRuns: state.lastCompletedOverRuns }
@@ -85,9 +89,9 @@ export function engineStateToScoreStateDoc(
     ...(state.lastCompletedOverWickets !== undefined
       ? { lastCompletedOverWickets: state.lastCompletedOverWickets }
       : {}),
-    ...(state.strikerId ? { strikerId: state.strikerId } : {}),
-    ...(state.nonStrikerId ? { nonStrikerId: state.nonStrikerId } : {}),
-    ...(state.bowlerId ? { bowlerId: state.bowlerId } : {}),
+    ...(state.strikerId && strikerName ? { strikerId: state.strikerId } : {}),
+    ...(state.nonStrikerId && nonStrikerName ? { nonStrikerId: state.nonStrikerId } : {}),
+    ...(state.bowlerId && bowlerName ? { bowlerId: state.bowlerId } : {}),
     lastAnimationEventId: state.lastAnimation?.eventId,
     lastAnimationType: state.lastAnimation?.type,
     version,
@@ -98,6 +102,10 @@ export function fallbackScoreStateFromMatch(match: Match): LiveScoreStateDoc {
   const s1 = match.batters?.find((b) => b.onStrike) ?? match.batters?.[0];
   const s2 = match.batters?.find((b) => b !== s1) ?? match.batters?.[1];
   const bw = match.bowler;
+
+  const s1Name = s1?.name?.trim() ?? '';
+  const s2Name = s2?.name?.trim() ?? '';
+  const bwName = bw?.name?.trim() ?? '';
 
   return {
     matchId: match.id,
@@ -112,27 +120,27 @@ export function fallbackScoreStateFromMatch(match: Match): LiveScoreStateDoc {
     targetRuns: match.targetRuns,
     currentRunRate: match.currentRunRate ?? 0,
     requiredRunRate: match.requiredRunRate,
-    ...(s1
+    ...(s1 && s1Name
       ? {
-          strikerName: s1.name,
+          strikerName: s1Name,
           strikerRuns: s1.runs,
           strikerBalls: s1.balls,
           strikerFours: s1.fours,
           strikerSixes: s1.sixes,
         }
       : {}),
-    ...(s2
+    ...(s2 && s2Name
       ? {
-          nonStrikerName: s2.name,
+          nonStrikerName: s2Name,
           nonStrikerRuns: s2.runs,
           nonStrikerBalls: s2.balls,
           nonStrikerFours: s2.fours,
           nonStrikerSixes: s2.sixes,
         }
       : {}),
-    ...(bw
+    ...(bw && bwName
       ? {
-          bowlerName: bw.name,
+          bowlerName: bwName,
           bowlerOvers: bw.overs,
           bowlerMaidens: bw.maidens,
           bowlerRuns: bw.runsConceded,

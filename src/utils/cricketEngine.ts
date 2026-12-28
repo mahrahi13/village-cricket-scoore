@@ -482,59 +482,66 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
   }
 
   if (cmd.type === 'CHANGE_STRIKER') {
+    const cleanName = cmd.batterName.trim();
     const isNew = next.strikerId !== cmd.batterId;
     if (!next.batters[cmd.batterId]) {
       next.batters[cmd.batterId] = {
         playerId: cmd.batterId,
-        name: cmd.batterName,
+        name: cleanName,
         runs: 0,
         balls: 0,
         fours: 0,
         sixes: 0,
         isOut: false,
       };
+    } else if (cleanName) {
+      next.batters[cmd.batterId].name = cleanName;
     }
     next.strikerId = cmd.batterId;
-    if (isNew) {
+    if (isNew && cleanName) {
       next.lastAnimation = {
         eventId: cmd.eventId,
         type: 'NEW_BATTER',
-        label: `New Batter: ${cmd.batterName}`,
+        label: `New Batter: ${cleanName}`,
       };
     }
     return next;
   }
 
   if (cmd.type === 'CHANGE_NON_STRIKER') {
+    const cleanName = cmd.batterName.trim();
     const isNew = next.nonStrikerId !== cmd.batterId;
     if (!next.batters[cmd.batterId]) {
       next.batters[cmd.batterId] = {
         playerId: cmd.batterId,
-        name: cmd.batterName,
+        name: cleanName,
         runs: 0,
         balls: 0,
         fours: 0,
         sixes: 0,
         isOut: false,
       };
+    } else if (cleanName) {
+      next.batters[cmd.batterId].name = cleanName;
     }
     next.nonStrikerId = cmd.batterId;
-    if (isNew) {
+    if (isNew && cleanName) {
       next.lastAnimation = {
         eventId: cmd.eventId,
         type: 'NEW_BATTER',
-        label: `New Batter: ${cmd.batterName}`,
+        label: `New Batter: ${cleanName}`,
       };
     }
     return next;
   }
 
   if (cmd.type === 'CHANGE_BOWLER') {
+    const cleanName = cmd.bowlerName.trim();
     const isNew = next.bowlerId !== cmd.bowlerId;
     if (!next.bowlers[cmd.bowlerId]) {
       next.bowlers[cmd.bowlerId] = {
         playerId: cmd.bowlerId,
-        name: cmd.bowlerName,
+        name: cleanName,
         legalBalls: 0,
         maidens: 0,
         runsConceded: 0,
@@ -544,17 +551,19 @@ function applySingleCommand(state: EngineState, cmd: InternalCommand): EngineSta
         currentOverRuns: 0,
         currentOverLegalBalls: 0,
       };
+    } else if (cleanName) {
+      next.bowlers[cmd.bowlerId].name = cleanName;
     }
     next.bowlerId = cmd.bowlerId;
     next.needsNewBowler = false;
     if (next.legalBalls % 6 === 0) {
       next.currentOverBalls = [];
     }
-    if (isNew) {
+    if (isNew && cleanName) {
       next.lastAnimation = {
         eventId: cmd.eventId,
         type: 'NEW_BOWLER',
-        label: `New Bowler: ${cmd.bowlerName}`,
+        label: `New Bowler: ${cleanName}`,
       };
     }
     return next;

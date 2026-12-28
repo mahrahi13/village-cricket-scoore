@@ -30,7 +30,6 @@ import {
   Tournament,
 } from '../types/vcl';
 import {
-  ALL_DISMISSAL_TYPES,
   BallEventInput,
   DismissalType,
   EngineMatchConfig,
@@ -43,6 +42,11 @@ import {
   getTotalExtras,
   replayScoringHistory,
 } from '../utils/cricketEngine';
+import {
+  checkBowlerOverLimit,
+  getFormatRules,
+  getPermittedDismissals,
+} from '../utils/formatRules';
 import {
   BroadcastSettingsDoc,
   LiveScoreStateDoc,
@@ -300,19 +304,17 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   }, [players, bowlingTeamId, match.teamAId, match.teamAPlayingXI, match.teamBPlayingXI]);
 
   const config: EngineMatchConfig = useMemo(() => {
-    const batTeam = teams.find((t) => t.id === battingTeamId);
-    const bowlTeam = teams.find((t) => t.id === bowlingTeamId);
     const s1 = battingSquad[0] ?? {
-      id: `${battingTeamId}-bat-1`,
-      name: `${batTeam?.shortCode ?? 'BAT'} Opener 1`,
+      id: `${battingTeamId}-unset-1`,
+      name: '',
     };
     const s2 = battingSquad[1] ?? {
-      id: `${battingTeamId}-bat-2`,
-      name: `${batTeam?.shortCode ?? 'BAT'} Opener 2`,
+      id: `${battingTeamId}-unset-2`,
+      name: '',
     };
     const b1 = bowlingSquad[0] ?? {
-      id: `${bowlingTeamId}-bowl-1`,
-      name: `${bowlTeam?.shortCode ?? 'BOWL'} Bowler 1`,
+      id: `${bowlingTeamId}-unset-1`,
+      name: '',
     };
 
     if (superOverRound > 0) {
@@ -477,6 +479,29 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
 
   const [ledgerTab, setLedgerTab] = useState<'scorecard' | 'overs' | 'audit'>('scorecard');
 
+  const [confirmAction, setConfirmAction] = useState<
+    null | 'END_OVER_EARLY' | 'END_INNINGS' | 'FINALIZE_WIN' | 'FINALIZE_TIE'
+  >(null);
+  const [editingTarget, setEditingTarget] = useState(false);
+  const [targetInput, setTargetInput] = useState<string>(
+    initialPhase.targetRuns !== undefined ? String(initialPhase.targetRuns) : ''
+  );
+
+  // Close active modals / inline confirmations with Escape key for keyboard accessibility
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (extraModal) setExtraModal(null);
+      else if (wicketModalOpen) setWicketModalOpen(false);
+      else if (playerModal) setPlayerModal(null);
+      else if (editModalOpen) setEditModalOpen(false);
+      else if (editingTarget) setEditingTarget(false);
+      else if (confirmAction) setConfirmAction(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmAction, editModalOpen, editingTarget, extraModal, playerModal, wicketModalOpen]);
+
   const [broadcastSettings, setBroadcastSettings] = useState<BroadcastSettingsDoc>(() => {
     return (
       readLocalBroadcastSettings(match.id) ?? {
@@ -487,6 +512,20 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
       }
     );
   });
+  const broadcastSettingsRef = useRef<BroadcastSettingsDoc>(broadcastSettings);
+  const autoBroadcastTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    broadcastSettingsRef.current = broadcastSettings;
+  }, [broadcastSettings]);
+
+  useEffect(() => {
+    return () => {
+      if (autoBroadcastTimerRef.current !== undefined) {
+        window.clearTimeout(autoBroadcastTimerRef.current);
+      }
+    };
+  }, []);
 
   const toggleHoldOffline = () => {
     const next = !holdOffline;
@@ -641,9 +680,9 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
               inningsNumber: latestDelivery.inningsNumber,
               overNumber: latestDelivery.overNumber,
               ballInOver: latestDelivery.ballInOver,
-              strikerName: latestDelivery.strikerName,
-              nonStrikerName: latestDelivery.nonStrikerName,
-              bowlerName: latestDelivery.bowlerName,
+              strikerName: latestDelivery.strikerName.trim() || 'Batter',
+              nonStrikerName: latestDelivery.nonStrikerName.trim() || 'Batter',
+              bowlerName: latestDelivery.bowlerName.trim() || 'Bowler',
               runsBat: latestDelivery.runsBat,
               extraType: latestDelivery.extraType,
               extraRuns: latestDelivery.extraRuns,
@@ -850,6 +889,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
         firstInnings: firstInningsSummary,
         secondInnings: nextState,
         teamNames: teamNameMap,
+        maxWickets: nextState.maxWickets,
       });
       if (outcome.status === 'COMPLETED' || outcome.status === 'TIED_SUPER_OVER_REQUIRED') {
         const winEventId = `auto-win-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
@@ -858,7 +898,11 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
           (cmd.runsBat === 4 || cmd.runsBat === 6 || cmd.isWicket)
             ? 2400
             : 250;
-        window.setTimeout(() => {
+        if (autoBroadcastTimerRef.current !== undefined) {
+          window.clearTimeout(autoBroadcastTimerRef.current);
+        }
+        autoBroadcastTimerRef.current = window.setTimeout(() => {
+          autoBroadcastTimerRef.current = undefined;
           void handleBroadcastUpdate({
             activeOverlayGraphic: 'RESULT',
             manualAnimationEventId: winEventId,
@@ -870,7 +914,11 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
       // Show WICKET first, then automatically display New Batter summary card 3.8s later
       const nbEventId = `auto-nb-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
       const nbPlayerId = cmd.nextBatterId;
-      window.setTimeout(() => {
+      if (autoBroadcastTimerRef.current !== undefined) {
+        window.clearTimeout(autoBroadcastTimerRef.current);
+      }
+      autoBroadcastTimerRef.current = window.setTimeout(() => {
+        autoBroadcastTimerRef.current = undefined;
         void handleBroadcastUpdate({
           manualAnimationEventId: nbEventId,
           manualAnimationType: 'NEW_BATTER',
@@ -1253,7 +1301,8 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   };
 
   const handleBroadcastUpdate = async (patch: Partial<BroadcastSettingsDoc>) => {
-    const next = { ...broadcastSettings, ...patch };
+    const next = { ...broadcastSettingsRef.current, ...patch };
+    broadcastSettingsRef.current = next;
     setBroadcastSettings(next);
     saveLocalBroadcastSettings(match.id, next);
     if (auth.currentUser && !session?.isLocalPreview && effectiveOnline) {
@@ -1308,6 +1357,49 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   );
 
   const attentionQueueCount = queueStats.pending + queueStats.failed;
+
+  const formatRules = useMemo(
+    () => getFormatRules(match.ballType, engineState.oversPerInnings),
+    [match.ballType, engineState.oversPerInnings]
+  );
+  const permittedDismissals = useMemo(
+    () => getPermittedDismissals(formatRules),
+    [formatRules]
+  );
+  const bowlerLimit = useMemo(
+    () => checkBowlerOverLimit(bowler?.legalBalls ?? 0, formatRules),
+    [bowler?.legalBalls, formatRules]
+  );
+  const connectionState: 'CONNECTED' | 'RECONNECTING' | 'OFFLINE' = !effectiveOnline
+    ? 'OFFLINE'
+    : syncing || queueStats.pending > 0
+      ? 'RECONNECTING'
+      : 'CONNECTED';
+  const remainingBallsInInnings = Math.max(
+    0,
+    engineState.oversPerInnings * 6 - engineState.legalBalls
+  );
+  const remainingOversDisplay = `${Math.floor(remainingBallsInInnings / 6)}.${remainingBallsInInnings % 6}`;
+
+  const pendingTargetSyncRef = useRef(false);
+
+  const handleSaveCustomTarget = () => {
+    const parsed = Number.parseInt(targetInput.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 2000) {
+      setSyncBanner('Target must be a valid number between 1 and 2000.');
+      return;
+    }
+    pendingTargetSyncRef.current = true;
+    setTargetRuns(parsed);
+    setEditingTarget(false);
+    setSyncBanner(`Target confirmed: ${parsed} runs.`);
+  };
+
+  useEffect(() => {
+    if (!pendingTargetSyncRef.current) return;
+    pendingTargetSyncRef.current = false;
+    void syncNow(engineState);
+  }, [engineState, syncNow]);
 
   const renderQueuePanel = (compactOnDesktop = false) => (
     <section
@@ -1686,11 +1778,15 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
               <h1 className="font-display text-base sm:text-lg font-bold text-white truncate leading-tight">
                 {teamA?.shortCode ?? 'A'} vs {teamB?.shortCode ?? 'B'}
               </h1>
-              <p className="text-[11px] text-slate-400 truncate leading-tight">
+              <p className="text-[11px] text-slate-300 truncate leading-tight">
                 {tournament?.shortCode ?? 'VCL'} ·{' '}
                 {superOverRound > 0
                   ? `${t('superOver')}${superOverRound > 1 ? ` #${superOverRound}` : ''}`
-                  : match.ballType}
+                  : `${match.ballType} · ${engineState.oversPerInnings} ov`}{' '}
+                ·{' '}
+                <span className={engineState.inningsCompleted ? 'text-[#FF8A24]' : 'text-[#00D9FF]'}>
+                  {finalizedResult ? 'COMPLETED' : engineState.inningsCompleted ? 'BREAK' : 'LIVE'}
+                </span>
               </p>
             </div>
           </div>
@@ -1704,18 +1800,29 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
               type="button"
               onClick={() => setMobileTab('queue')}
               data-testid="connection-status-chip"
+              data-connection={connectionState}
               className={`inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold border whitespace-nowrap cursor-pointer lg:cursor-default ${
-                effectiveOnline
+                connectionState === 'CONNECTED'
                   ? 'bg-[#00D9FF]/10 border-[#00D9FF]/35 text-[#00D9FF]'
-                  : 'bg-[#FF8A24]/15 border-[#FF8A24]/50 text-[#FF8A24]'
+                  : connectionState === 'RECONNECTING'
+                    ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+                    : 'bg-[#FF8A24]/15 border-[#FF8A24]/50 text-[#FF8A24]'
               }`}
             >
-              {effectiveOnline ? (
+              {connectionState === 'CONNECTED' ? (
                 <Wifi className="w-3.5 h-3.5 shrink-0" />
+              ) : connectionState === 'RECONNECTING' ? (
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
               ) : (
                 <CloudOff className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>{effectiveOnline ? t('online') : t('offlineMode')}</span>
+              <span>
+                {connectionState === 'CONNECTED'
+                  ? t('online')
+                  : connectionState === 'RECONNECTING'
+                    ? 'Reconnecting'
+                    : t('offlineMode')}
+              </span>
               {attentionQueueCount > 0 && (
                 <span className="font-mono-tabular text-[11px] text-white">
                   · {attentionQueueCount}
@@ -1889,16 +1996,59 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
             </div>
           </div>
 
-          {(engineState.targetRuns !== undefined || totalExtras > 0) && (
+          {(engineState.targetRuns !== undefined || totalExtras > 0 || inningsNumber === 2) && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular text-slate-300">
-              {engineState.targetRuns !== undefined && (
-                <p className="text-[#FF8A24] font-semibold">
-                  Target {engineState.targetRuns} · Need{' '}
-                  {Math.max(0, engineState.targetRuns - engineState.runs)} · RRR{' '}
-                  {engineState.requiredRunRate?.toFixed(2)}
-                </p>
-              )}
-              <p className="text-slate-400">
+              <div className="flex flex-wrap items-center gap-2">
+                {engineState.targetRuns !== undefined && !editingTarget && (
+                  <p className="text-[#FF8A24] font-semibold">
+                    Target {engineState.targetRuns} · Need{' '}
+                    {Math.max(0, engineState.targetRuns - engineState.runs)} off {remainingBallsInInnings}b ({remainingOversDisplay} ov) · RRR{' '}
+                    {engineState.requiredRunRate?.toFixed(2)}
+                  </p>
+                )}
+                {inningsNumber === 2 && !engineState.inningsCompleted && !editingTarget && (
+                  <button
+                    type="button"
+                    data-testid="edit-target-btn"
+                    onClick={() => {
+                      setTargetInput(String(engineState.targetRuns ?? engineState.runs + 1));
+                      setEditingTarget(true);
+                    }}
+                    className="font-sans px-2 py-0.5 rounded border border-white/15 bg-[#071426] text-[11px] font-medium text-slate-200 hover:border-[#00D9FF]/60 hover:text-[#00D9FF] cursor-pointer"
+                  >
+                    {engineState.targetRuns !== undefined ? 'Adjust Target' : 'Set Target'}
+                  </button>
+                )}
+                {editingTarget && (
+                  <div className="font-sans flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      max={2000}
+                      aria-label="Custom Target Runs"
+                      value={targetInput}
+                      onChange={(e) => setTargetInput(e.target.value)}
+                      className="w-20 min-h-[32px] px-2 rounded-lg bg-[#071426] border border-[#00D9FF]/50 text-xs font-mono-tabular text-white"
+                    />
+                    <button
+                      type="button"
+                      data-testid="confirm-target-btn"
+                      onClick={handleSaveCustomTarget}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-[#00D9FF] text-[#071426] text-[11px] font-bold cursor-pointer"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingTarget(false)}
+                      className="min-h-[32px] px-2 rounded-lg border border-white/15 text-slate-300 text-[11px] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+              <p className="text-slate-300">
                 Extras {totalExtras} (Wd {engineState.extras.wides}, Nb {engineState.extras.noBalls},
                 B {engineState.extras.byes}, Lb {engineState.extras.legByes}
                 {engineState.extras.penalty > 0 ? `, Pen ${engineState.extras.penalty}` : ''})
@@ -1981,7 +2131,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleFinalizeResult('Match Tied', 'TIE')}
+                      onClick={() => setConfirmAction('FINALIZE_TIE')}
                       className="min-h-[48px] px-4 py-2 text-xs font-semibold rounded-xl border border-white/20 text-slate-200 hover:bg-white/10 cursor-pointer"
                     >
                       Declare Tied
@@ -2010,13 +2160,51 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => void handleFinalizeResult(matchOutcome.resultSummary, 'WIN')}
+                      onClick={() => setConfirmAction('FINALIZE_WIN')}
                       className="w-full sm:w-auto min-h-[48px] px-4 py-2 text-xs font-bold rounded-xl bg-[#00D9FF] text-[#071426] hover:bg-[#33E1FF] cursor-pointer"
                     >
                       Save Final Match Result
                     </button>
                   </div>
                 )}
+
+              {(confirmAction === 'FINALIZE_WIN' || confirmAction === 'FINALIZE_TIE') && (
+                <div
+                  data-testid="confirm-result-banner"
+                  className="w-full pt-2.5 mt-1 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <span className="text-slate-100">
+                    {confirmAction === 'FINALIZE_TIE'
+                      ? 'Confirm declaring this match as Tied? This will save the final result and update overlay.'
+                      : `Confirm finalizing match result: "${matchOutcome?.resultSummary}"?`}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction(null)}
+                      className="min-h-[38px] px-3 rounded-lg border border-white/20 text-slate-200 hover:bg-white/10 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="confirm-result-yes-btn"
+                      onClick={() => {
+                        const action = confirmAction;
+                        setConfirmAction(null);
+                        if (action === 'FINALIZE_TIE') {
+                          void handleFinalizeResult('Match Tied', 'TIE');
+                        } else if (matchOutcome?.resultSummary) {
+                          void handleFinalizeResult(matchOutcome.resultSummary, 'WIN');
+                        }
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-lg bg-[#00D9FF] text-[#071426] font-bold hover:bg-[#33E1FF] cursor-pointer"
+                    >
+                      Confirm
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -2052,7 +2240,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                   <div className="min-w-0">
                     <p className="text-[11px] text-[#00D9FF] font-semibold">{t('striker')} *</p>
                     <p className="text-sm font-semibold text-white truncate">
-                      {striker?.name ?? 'Select Striker'}
+                      {striker?.name || 'Select Striker'}
                     </p>
                     <p className="font-mono-tabular text-xs text-slate-300 mt-0.5">
                       {striker?.runs ?? 0} ({striker?.balls ?? 0}) · 4s:{striker?.fours ?? 0} 6s:
@@ -2072,7 +2260,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                   <div className="min-w-0">
                     <p className="text-[11px] text-slate-400 font-semibold">{t('nonStriker')}</p>
                     <p className="text-sm font-semibold text-white truncate">
-                      {nonStriker?.name ?? 'Select Non-Striker'}
+                      {nonStriker?.name || 'Select Non-Striker'}
                     </p>
                     <p className="font-mono-tabular text-xs text-slate-300 mt-0.5">
                       {nonStriker?.runs ?? 0} ({nonStriker?.balls ?? 0}) · 4s:
@@ -2098,19 +2286,28 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                       {t('bowler')} {engineState.needsNewBowler ? '(OVER END)' : ''}
                     </p>
                     <p className="text-sm font-semibold text-white truncate">
-                      {bowler?.name ?? 'Select Bowler'}
+                      {bowler?.name || 'Select Bowler'}
                     </p>
                     <p className="font-mono-tabular text-xs text-slate-300 mt-0.5">
                       {Math.floor((bowler?.legalBalls ?? 0) / 6)}.{(bowler?.legalBalls ?? 0) % 6}-
                       {bowler?.maidens ?? 0}-{bowler?.runsConceded ?? 0}-{bowler?.wickets ?? 0}
                     </p>
+                    {bowlerLimit.atLimit && !engineState.inningsCompleted && (
+                      <p className="text-[10px] text-amber-300 mt-0.5">
+                        Quota reached ({bowlerLimit.oversBowled}/{bowlerLimit.maxOvers} ov)
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
                     onClick={() => setPlayerModal('BOWLER')}
-                    className="min-h-[36px] px-2.5 sm:px-0 text-xs font-semibold text-[#FF8A24] hover:underline cursor-pointer shrink-0"
+                    className={`min-h-[36px] px-2.5 text-xs font-semibold cursor-pointer shrink-0 rounded-lg ${
+                      engineState.needsNewBowler
+                        ? 'bg-[#FF8A24] text-[#071426] hover:bg-[#FFA04D]'
+                        : 'sm:px-0 text-[#FF8A24] hover:underline'
+                    }`}
                   >
-                    {t('changeBowler')}
+                    {engineState.needsNewBowler ? 'Pick Next Bowler' : t('changeBowler')}
                   </button>
                 </div>
               </div>
@@ -2254,13 +2451,17 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                 <button
                   type="button"
                   disabled={engineState.inningsCompleted}
-                  onClick={() =>
-                    void dispatchCommand({
-                      eventId: generateUniqueEventId(),
-                      type: 'END_OVER',
-                      clientTimestamp: new Date().toISOString(),
-                    })
-                  }
+                  onClick={() => {
+                    if (engineState.legalBalls % 6 !== 0 && currentOverDeliveries.length > 0) {
+                      setConfirmAction('END_OVER_EARLY');
+                    } else {
+                      void dispatchCommand({
+                        eventId: generateUniqueEventId(),
+                        type: 'END_OVER',
+                        clientTimestamp: new Date().toISOString(),
+                      });
+                    }
+                  }}
                   className="min-h-[48px] px-3 rounded-xl border border-white/15 bg-[#071426]/60 text-xs font-semibold text-slate-100 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
                 >
                   {t('endOver')}
@@ -2269,18 +2470,50 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                 <button
                   type="button"
                   disabled={engineState.inningsCompleted}
-                  onClick={() =>
-                    void dispatchCommand({
-                      eventId: generateUniqueEventId(),
-                      type: 'END_INNINGS',
-                      clientTimestamp: new Date().toISOString(),
-                    })
-                  }
+                  onClick={() => setConfirmAction('END_INNINGS')}
                   className="min-h-[48px] px-3 rounded-xl border border-[#FF8A24]/45 bg-[#FF8A24]/10 text-xs font-semibold text-[#FF8A24] hover:bg-[#FF8A24]/20 disabled:opacity-40 cursor-pointer"
                 >
                   {t('endInnings')}
                 </button>
               </div>
+
+              {(confirmAction === 'END_INNINGS' || confirmAction === 'END_OVER_EARLY') && (
+                <div
+                  data-testid="confirm-control-banner"
+                  className="p-3 rounded-xl bg-[#071426] border border-[#FF8A24]/50 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <span className="text-slate-100">
+                    {confirmAction === 'END_INNINGS'
+                      ? `End Innings ${engineState.inningsNumber} now at ${engineState.runs}/${engineState.wickets} (${engineState.oversDisplay} ov)?`
+                      : `End current over early with ${engineState.legalBalls % 6} legal balls bowled?`}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction(null)}
+                      className="min-h-[38px] px-3 rounded-lg border border-white/20 text-slate-200 hover:bg-white/10 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="confirm-control-yes-btn"
+                      onClick={() => {
+                        const action = confirmAction;
+                        setConfirmAction(null);
+                        void dispatchCommand({
+                          eventId: generateUniqueEventId(),
+                          type: action === 'END_INNINGS' ? 'END_INNINGS' : 'END_OVER',
+                          clientTimestamp: new Date().toISOString(),
+                        });
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-lg bg-[#FF8A24] text-[#071426] font-bold hover:bg-[#FFA04D] cursor-pointer"
+                    >
+                      Confirm
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
           </div>
 
@@ -2392,7 +2625,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                 onChange={(e) => setDismissalType(e.target.value as DismissalType)}
                 className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#071426] border border-white/15 text-sm text-white"
               >
-                {ALL_DISMISSAL_TYPES.map((d) => (
+                {permittedDismissals.map((d) => (
                   <option key={d} value={d}>
                     {d}
                   </option>
@@ -2699,7 +2932,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                   onChange={(e) => setEditDismissalType(e.target.value as DismissalType)}
                   className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#071426] border border-white/15 text-sm text-white"
                 >
-                  {ALL_DISMISSAL_TYPES.map((d) => (
+                  {permittedDismissals.map((d) => (
                     <option key={d} value={d}>
                       {d}
                     </option>

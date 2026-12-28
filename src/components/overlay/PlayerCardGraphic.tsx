@@ -16,22 +16,27 @@ function getInitials(name: string): string {
 export const PlayerCardGraphic: React.FC<{
   data: OverlayRenderData;
   kicker?: string;
-}> = ({ data, kicker }) => {
+  ignoreSpotlight?: boolean;
+}> = ({ data, kicker, ignoreSpotlight = false }) => {
   const { players, teams, battingTeam, bowlingTeam, scoreState, match, settings } = data;
   const theme = resolveOverlayTheme(settings.overlayTheme);
 
-  const selectedPlayer = settings.spotlightPlayerId
-    ? players.find((p) => p.id === settings.spotlightPlayerId)
-    : undefined;
-
   const { striker } = extractDisplayBatters(scoreState, match);
   const bowler = extractDisplayBowler(scoreState, match);
+
+  const selectedPlayer =
+    !ignoreSpotlight && settings.spotlightPlayerId
+      ? players.find((p) => p.id === settings.spotlightPlayerId)
+      : undefined;
 
   const isSelectedBowler =
     selectedPlayer?.role === 'Bowler' ||
     (selectedPlayer && selectedPlayer.id === scoreState.bowlerId);
 
-  const displayName = selectedPlayer?.name ?? striker.name;
+  const displayName = (selectedPlayer?.name ?? striker.name).trim();
+  if (!displayName) {
+    return null;
+  }
   const displayTeam = selectedPlayer
     ? teams.find((t) => t.id === selectedPlayer.teamId) ?? battingTeam
     : battingTeam ?? bowlingTeam;

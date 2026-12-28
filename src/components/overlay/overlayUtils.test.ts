@@ -177,7 +177,7 @@ describe('overlayUtils', () => {
     assert.match(broadcastCtrlSrc, /theme-btn-/);
   });
 
-  it('provides 10 distinct HD broadcast overlay themes with normalization and ball badge tones', async () => {
+  it('provides 11 distinct HD broadcast overlay themes with normalization and ball badge tones', async () => {
     const {
       DEFAULT_OVERLAY_THEME,
       OVERLAY_THEME_LIST,
@@ -187,7 +187,7 @@ describe('overlayUtils', () => {
     } = await import('./overlayThemes');
 
     assert.equal(DEFAULT_OVERLAY_THEME, 'vcl-pro');
-    assert.equal(OVERLAY_THEME_LIST.length, 10);
+    assert.equal(OVERLAY_THEME_LIST.length, 11);
     assert.deepEqual(
       OVERLAY_THEME_LIST.map((t) => t.id),
       [
@@ -201,6 +201,7 @@ describe('overlayUtils', () => {
         'arctic-glass',
         'copper-stadium',
         'midnight-sapphire',
+        'monochrome-hc',
       ]
     );
 
@@ -208,6 +209,7 @@ describe('overlayUtils', () => {
     assert.equal(normalizeOverlayThemeId('glass-broadcast'), 'glass-broadcast');
     assert.equal(normalizeOverlayThemeId('obsidian-rose'), 'obsidian-rose');
     assert.equal(normalizeOverlayThemeId('midnight-sapphire'), 'midnight-sapphire');
+    assert.equal(normalizeOverlayThemeId('monochrome-hc'), 'monochrome-hc');
     assert.equal(normalizeOverlayThemeId('unknown-theme'), null);
     assert.equal(resolveOverlayTheme('unknown-theme').id, 'vcl-pro');
 
@@ -408,6 +410,83 @@ describe('overlayUtils', () => {
     assert.equal(details.potmName, 'Sakib Mia');
     assert.equal(details.topBatter?.statLabel, '64* (29)');
     assert.equal(details.topBowler?.statLabel, '2/14');
+  });
+
+  it('never fabricates Opening Batter or Opening Bowler placeholders when player names are unset', async () => {
+    const { engineStateToScoreStateDoc } = await import('../../utils/liveSyncBridge');
+    const { createInitialEngineState, replayScoringHistory } = await import('../../utils/cricketEngine');
+
+    const bareMatch: Match = {
+      ...SAMPLE_MATCH,
+      batters: undefined,
+      bowler: undefined,
+    };
+    const bareScore: LiveScoreStateDoc = {
+      matchId: 'm-bare',
+      status: 'LIVE',
+      inningsNumber: 1,
+      battingTeamId: 'team-a',
+      runs: 0,
+      wickets: 0,
+      legalBalls: 0,
+      oversDisplay: '0.0',
+      currentRunRate: 0,
+      recentBalls: [],
+      version: 1,
+    };
+
+    assert.equal(extractDisplayBatters(bareScore, bareMatch).striker.name, '');
+    assert.equal(extractDisplayBatters(bareScore, bareMatch).nonStriker, undefined);
+    assert.equal(extractDisplayBowler(bareScore, bareMatch).name, '');
+
+    // nonStrikerName alone must not fall back to sample or placeholder striker names
+    const nonStrikerOnly = extractDisplayBatters(
+      { ...bareScore, strikerName: '', nonStrikerName: ' Karim ' },
+      SAMPLE_MATCH
+    );
+    assert.equal(nonStrikerOnly.striker.name, '');
+    assert.equal(nonStrikerOnly.nonStriker?.name, 'Karim');
+
+    // Engine sync omits empty player names and updates existing player IDs with new trimmed names
+    const config = {
+      matchId: 'm-bare',
+      inningsNumber: 1 as const,
+      oversPerInnings: 6,
+      battingTeamId: 'team-a',
+      bowlingTeamId: 'team-b',
+      initialStriker: { id: 'team-a-unset-1', name: '' },
+      initialNonStriker: { id: 'team-a-unset-2', name: '' },
+      initialBowler: { id: 'team-b-unset-1', name: '' },
+    };
+    const initial = createInitialEngineState(config);
+    const emptyDoc = engineStateToScoreStateDoc(initial, 1);
+    assert.equal(emptyDoc.strikerName, undefined);
+    assert.equal(emptyDoc.nonStrikerName, undefined);
+    assert.equal(emptyDoc.bowlerName, undefined);
+    assert.equal(emptyDoc.strikerId, undefined);
+    assert.equal(emptyDoc.bowlerId, undefined);
+
+    const updated = replayScoringHistory(config, [
+      {
+        eventId: 'evt-s1',
+        type: 'CHANGE_STRIKER',
+        batterId: 'team-a-unset-1',
+        batterName: '  Rafi Ahmed  ',
+        clientTimestamp: '2026-01-01T00:00:00Z',
+      },
+      {
+        eventId: 'evt-b1',
+        type: 'CHANGE_BOWLER',
+        bowlerId: 'team-b-unset-1',
+        bowlerName: '  Hasan Mia  ',
+        clientTimestamp: '2026-01-01T00:00:01Z',
+      },
+    ]);
+    const filledDoc = engineStateToScoreStateDoc(updated, 2);
+    assert.equal(filledDoc.strikerName, 'Rafi Ahmed');
+    assert.equal(filledDoc.bowlerName, 'Hasan Mia');
+    assert.equal(extractDisplayBatters(filledDoc, bareMatch).striker.name, 'Rafi Ahmed');
+    assert.equal(extractDisplayBowler(filledDoc, bareMatch).name, 'Hasan Mia');
   });
 });
 

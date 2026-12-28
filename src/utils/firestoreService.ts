@@ -136,13 +136,21 @@ export type OverlayThemeId =
   | 'royal-emerald'
   | 'arctic-glass'
   | 'copper-stadium'
-  | 'midnight-sapphire';
+  | 'midnight-sapphire'
+  | 'monochrome-hc';
 
 export interface BroadcastSettingsDoc {
   layoutMode: '16:9' | 'LOWER_THIRD' | '9:16';
   activeOverlayGraphic: OverlayGraphicMode;
   showSponsorBanner: boolean;
   overlayTheme?: OverlayThemeId;
+  templateId?: string;
+  overlaySize?: 'compact' | 'normal' | 'large';
+  overlayPlacement?: 'left' | 'center' | 'right';
+  safeAreaPx?: number;
+  animationIntensity?: 'off' | 'subtle' | 'standard';
+  sponsorText?: string;
+  visibilityFlags?: Record<string, boolean>;
   manualAnimationEventId?: string;
   manualAnimationType?: OverlayManualAnimationType;
   spotlightPlayerId?: string;
@@ -1397,9 +1405,116 @@ export async function updateBroadcastSettingsDoc(
     'arctic-glass',
     'copper-stadium',
     'midnight-sapphire',
+    'monochrome-hc',
+  ]);
+  const validTemplateIds = new Set<string>([
+    'classic-tv-lt',
+    'split-team-bar',
+    'centered-capsule',
+    'angled-ribbon',
+    'corner-score-bug',
+    'slim-ticker',
+    'two-row-compact',
+    'corner-badge',
+    'floating-pill',
+    'minimal-strip',
+    'batter-bowler-split',
+    'striker-spotlight',
+    'recent-balls-rail',
+    'chase-pressure',
+    'partnership-panel',
+    'v-stacked-cards',
+    'v-score-tower',
+    'v-header-center-bottom',
+    'v-split-panels',
+    'v-social-short',
+    'event-boundary-card',
+    'event-wicket-card',
+    'event-over-card',
+    'event-break-card',
+    'event-result-card',
+  ]);
+  const validVisibilityKeys = new Set<string>([
+    'showTournamentName',
+    'showTeamFullNames',
+    'showTeamAbbreviations',
+    'showTeamLogos',
+    'showVenue',
+    'showMatchStatus',
+    'showRunsWickets',
+    'showOvers',
+    'showInningsLabel',
+    'showTarget',
+    'showCurrentRunRate',
+    'showRequiredRunRate',
+    'showStriker',
+    'showNonStriker',
+    'showBatterRunsBalls',
+    'showStrikerIndicator',
+    'showBatterBoundaries',
+    'showBowlerName',
+    'showBowlerFigures',
+    'showCurrentOverBalls',
+    'showLastSixBalls',
+    'showDeliveryMarkers',
+    'showOverSummary',
+    'showFourAnim',
+    'showSixAnim',
+    'showWicketAnim',
+    'showOverCompleteCard',
+    'showInningsBreakCard',
+    'showMatchResultCard',
+    'showVclLogo',
+    'showTournamentLogo',
+    'showSponsorText',
+    'showWatermark',
   ]);
   if (settings.overlayTheme && validOverlayThemes.has(settings.overlayTheme)) {
     payload.overlayTheme = settings.overlayTheme;
+  }
+  if (settings.templateId && validTemplateIds.has(settings.templateId)) {
+    payload.templateId = settings.templateId;
+  }
+  if (
+    settings.overlaySize === 'compact' ||
+    settings.overlaySize === 'normal' ||
+    settings.overlaySize === 'large'
+  ) {
+    payload.overlaySize = settings.overlaySize;
+  }
+  if (
+    settings.overlayPlacement === 'left' ||
+    settings.overlayPlacement === 'center' ||
+    settings.overlayPlacement === 'right'
+  ) {
+    payload.overlayPlacement = settings.overlayPlacement;
+  }
+  if (typeof settings.safeAreaPx === 'number' && Number.isFinite(settings.safeAreaPx)) {
+    payload.safeAreaPx = Math.max(0, Math.min(96, Math.round(settings.safeAreaPx)));
+  }
+  if (
+    settings.animationIntensity === 'off' ||
+    settings.animationIntensity === 'subtle' ||
+    settings.animationIntensity === 'standard'
+  ) {
+    payload.animationIntensity = settings.animationIntensity;
+  }
+  if (typeof settings.sponsorText === 'string') {
+    const trimmed = settings.sponsorText.trim().slice(0, 80);
+    if (trimmed.length > 0) {
+      payload.sponsorText = trimmed;
+    }
+  }
+  if (settings.visibilityFlags && typeof settings.visibilityFlags === 'object') {
+    const cleanFlags: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(settings.visibilityFlags)) {
+      if (validVisibilityKeys.has(k) && typeof v === 'boolean') {
+        cleanFlags[k] = v;
+      }
+    }
+    if (Object.keys(cleanFlags).length > 0) {
+      payload.visibilityFlags = cleanFlags;
+    }
   }
   if (settings.manualAnimationEventId) {
     payload.manualAnimationEventId = settings.manualAnimationEventId.slice(0, 128);

@@ -103,15 +103,17 @@ export const WicketAnimationGraphic: React.FC<{ data: OverlayRenderData }> = ({ 
           >
             {battingTeam?.shortCode ?? 'BAT'} {scoreState.runs}/{scoreState.wickets} ({scoreState.oversDisplay})
           </span>
-          <span
-            className={`px-3 py-1 rounded-lg text-lg font-bold ${
-              theme.isLight
-                ? 'bg-rose-200/80 text-[#9F1239]'
-                : 'bg-white/12 text-red-200'
-            }`}
-          >
-            {bowler.name} {bowler.wickets}-{bowler.runsConceded}
-          </span>
+          {bowler.name && (
+            <span
+              className={`px-3 py-1 rounded-lg text-lg font-bold ${
+                theme.isLight
+                  ? 'bg-rose-200/80 text-[#9F1239]'
+                  : 'bg-white/12 text-red-200'
+              }`}
+            >
+              {bowler.name} {bowler.wickets}-{bowler.runsConceded}
+            </span>
+          )}
         </div>
       </div>
     </motion.div>

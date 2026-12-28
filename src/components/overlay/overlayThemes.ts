@@ -458,6 +458,42 @@ export const OVERLAY_THEMES: Record<OverlayThemeId, OverlayThemeDefinition> = {
       'bg-[#2B0613] border-2 border-[#FDA4AF] shadow-[0_22px_60px_rgba(0,0,0,0.9)]',
     targetStripClass: 'bg-[#38BDF8]/20 border border-[#38BDF8]/60 text-[#E0F2FE]',
   },
+
+  'monochrome-hc': {
+    id: 'monochrome-hc',
+    name: 'High-Contrast Monochrome',
+    bengaliName: 'হাই-কনট্রাস্ট মনোক্রোম',
+    tagline: 'Pure broadcast obsidian & crisp chalk white for peak legibility',
+    swatches: ['#0A0A0A', '#FFFFFF', '#A1A1AA'],
+    shellClass:
+      'bg-[#0A0A0A] border-2 border-white/85 shadow-[0_18px_48px_rgba(0,0,0,0.9)]',
+    headerBarClass: 'bg-[#171717] border-b border-white/30',
+    accentLineStyle: 'linear-gradient(90deg, #FFFFFF 0%, #D4D4D8 55%, #FFFFFF 100%)',
+    insetPanelClass: 'bg-[#171717] border border-white/25',
+    cardBorderColor: '#FFFFFF',
+    primaryAccent: '#FFFFFF',
+    secondaryAccent: '#E4E4E7',
+    scoreTextClass: 'text-[#0A0A0A]',
+    titleTextClass: 'text-white',
+    mutedTextClass: 'text-zinc-200',
+    labelTextClass: 'text-zinc-100',
+    dividerClass: 'border-white/25',
+    scoreBlockClass: 'bg-gradient-to-br from-[#FFFFFF] via-[#F4F4F5] to-[#D4D4D8]',
+    bugSurfaceClass: 'bg-[#0A0A0A] border-2 border-white/85 shadow-[0_10px_28px_rgba(0,0,0,0.85)]',
+    ballDefaultClass: 'bg-[#262626] border-white/35 text-white',
+    ballFourClass: 'bg-white border-zinc-200 text-[#0A0A0A]',
+    ballSixClass: 'bg-zinc-200 border-white text-[#0A0A0A]',
+    ballWicketClass: 'bg-[#DC2626] border-[#FCA5A5] text-white',
+    ballExtraClass: 'bg-[#52525B] border-white/60 text-white',
+    isLight: false,
+    shapeClass: 'rounded-lg',
+    scoreBlockClip: 'polygon(0 0, 100% 0, 93% 100%, 0% 100%)',
+    headerGlowStyle: 'linear-gradient(90deg, rgba(255,255,255,0.18) 0%, rgba(161,161,170,0.12) 100%)',
+    fourBannerClass: 'bg-[#0A0A0A] border-2 border-white shadow-[0_20px_56px_rgba(0,0,0,0.92)]',
+    sixBannerClass: 'bg-[#0A0A0A] border-2 border-zinc-200 shadow-[0_20px_56px_rgba(0,0,0,0.92)]',
+    wicketBannerClass: 'bg-[#240606] border-2 border-[#F87171] shadow-[0_20px_56px_rgba(0,0,0,0.92)]',
+    targetStripClass: 'bg-white/15 border border-white/65 text-white',
+  },
 };
 
 export const OVERLAY_THEME_LIST: OverlayThemeDefinition[] = [
@@ -471,6 +507,7 @@ export const OVERLAY_THEME_LIST: OverlayThemeDefinition[] = [
   OVERLAY_THEMES['arctic-glass'],
   OVERLAY_THEMES['copper-stadium'],
   OVERLAY_THEMES['midnight-sapphire'],
+  OVERLAY_THEMES['monochrome-hc'],
 ];
 
 const ALL_THEME_IDS = new Set<OverlayThemeId>([
@@ -484,6 +521,7 @@ const ALL_THEME_IDS = new Set<OverlayThemeId>([
   'arctic-glass',
   'copper-stadium',
   'midnight-sapphire',
+  'monochrome-hc',
 ]);
 
 export function resolveOverlayTheme(themeId?: string): OverlayThemeDefinition {

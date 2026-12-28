@@ -80,22 +80,26 @@ export const OverCompleteGraphic: React.FC<{ data: OverlayRenderData }> = ({ dat
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               <HdTeamEmblem team={bowlingTeam} fallbackCode="BWL" size="md" />
-              <div className="min-w-0">
-                <p className={`text-[11px] font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}>
-                  OVER BOWLED BY
-                </p>
-                <span className={`text-2xl font-extrabold truncate block ${theme.titleTextClass}`}>
-                  {completedOver.bowlerName}
-                </span>
-              </div>
+              {completedOver.bowlerName && (
+                <div className="min-w-0">
+                  <p className={`text-[11px] font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}>
+                    OVER BOWLED BY
+                  </p>
+                  <span className={`text-2xl font-extrabold truncate block ${theme.titleTextClass}`}>
+                    {completedOver.bowlerName}
+                  </span>
+                </div>
+              )}
             </div>
             <div className="text-right shrink-0">
-              <span
-                style={{ color: theme.primaryAccent }}
-                className="font-mono-tabular text-xl font-extrabold block"
-              >
-                {bowler.wickets}-{bowler.runsConceded} ({bowler.overs})
-              </span>
+              {completedOver.bowlerName && (
+                <span
+                  style={{ color: theme.primaryAccent }}
+                  className="font-mono-tabular text-xl font-extrabold block"
+                >
+                  {bowler.wickets}-{bowler.runsConceded} ({bowler.overs})
+                </span>
+              )}
               {completedOver.runs !== undefined && (
                 <span className={`font-mono-tabular text-xs font-bold ${theme.mutedTextClass}`}>
                   This Over: {completedOver.runs}R · {completedOver.wickets ?? 0}W

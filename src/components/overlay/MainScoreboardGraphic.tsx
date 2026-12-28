@@ -21,7 +21,9 @@ import {
 export const MainScoreboardGraphic: React.FC<{
   data: OverlayRenderData;
   activeAlert?: OverlayAnimationEvent | null;
-}> = ({ data, activeAlert }) => {
+  showRunRate?: boolean;
+  showRecentBalls?: boolean;
+}> = ({ data, activeAlert, showRunRate = true, showRecentBalls = true }) => {
   const { match, tournament, teamA, teamB, battingTeam, bowlingTeam, scoreState, settings } = data;
   const theme = resolveOverlayTheme(settings.overlayTheme);
   const fxPalette = getEventFxPalette(activeAlert?.type, theme.primaryAccent);
@@ -155,10 +157,10 @@ export const MainScoreboardGraphic: React.FC<{
             </div>
             <div className="flex items-baseline gap-4 mt-0.5">
               <motion.span
-                key={`main-score-pop-${fxPalette && activeAlert ? activeAlert.eventId : 'idle'}`}
-                initial={fxPalette ? { scale: 1.06 } : false}
-                animate={{ scale: 1 }}
-                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                key={`main-score-pop-${scoreState.runs}-${scoreState.wickets}-${fxPalette && activeAlert ? activeAlert.eventId : 'idle'}`}
+                initial={fxPalette ? { scale: 1.06, opacity: 0.9 } : { scale: 1.025, opacity: 0.85 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
                 className={`font-display text-[68px] font-extrabold leading-[0.9] tracking-tight tabular-nums origin-left will-change-transform ${theme.scoreTextClass}`}
               >
                 <AnimatedScoreTicker value={scoreState.runs} />
@@ -179,22 +181,24 @@ export const MainScoreboardGraphic: React.FC<{
         <div
           className={`col-span-3 px-6 py-4 flex flex-col justify-center gap-2 border-r ${theme.dividerClass} font-mono-tabular`}
         >
-          <div className="flex items-center justify-between gap-3 text-xl">
-            <span className={`font-sans font-extrabold truncate flex items-center gap-2 ${theme.titleTextClass}`}>
-              <span style={{ color: theme.secondaryAccent }} className="text-base leading-none">
-                ▶
+          {striker.name && (
+            <div className="flex items-center justify-between gap-3 text-xl">
+              <span className={`font-sans font-extrabold truncate flex items-center gap-2 ${theme.titleTextClass}`}>
+                <span style={{ color: theme.secondaryAccent }} className="text-base leading-none">
+                  ▶
+                </span>
+                <span className="truncate">{striker.name}</span>
               </span>
-              <span className="truncate">{striker.name}</span>
-            </span>
-            <span className={`font-extrabold shrink-0 ${theme.titleTextClass}`}>
-              {striker.runs}
-              <span className={`text-base font-medium ml-1 ${theme.mutedTextClass}`}>
-                ({striker.balls})
+              <span className={`font-extrabold shrink-0 ${theme.titleTextClass}`}>
+                {striker.runs}
+                <span className={`text-base font-medium ml-1 ${theme.mutedTextClass}`}>
+                  ({striker.balls})
+                </span>
               </span>
-            </span>
-          </div>
+            </div>
+          )}
 
-          {nonStriker && (
+          {nonStriker?.name && (
             <div className="flex items-center justify-between gap-3 text-xl">
               <span className={`font-sans font-semibold truncate pl-6 ${theme.mutedTextClass}`}>
                 {nonStriker.name}
@@ -208,104 +212,112 @@ export const MainScoreboardGraphic: React.FC<{
             </div>
           )}
 
-          <div className="flex items-center gap-5 pt-1 text-sm font-bold">
-            <span className={theme.mutedTextClass}>
-              CRR{' '}
-              <strong style={{ color: theme.primaryAccent }} className="text-base ml-1">
-                {scoreState.currentRunRate.toFixed(2)}
-              </strong>
-            </span>
-            {scoreState.requiredRunRate !== undefined && (
+          {showRunRate && (
+            <div className="flex items-center gap-5 pt-1 text-sm font-bold">
               <span className={theme.mutedTextClass}>
-                RRR{' '}
-                <strong style={{ color: theme.secondaryAccent }} className="text-base ml-1">
-                  {scoreState.requiredRunRate.toFixed(2)}
+                CRR{' '}
+                <strong style={{ color: theme.primaryAccent }} className="text-base ml-1">
+                  {scoreState.currentRunRate.toFixed(2)}
                 </strong>
               </span>
-            )}
-          </div>
+              {scoreState.requiredRunRate !== undefined && (
+                <span className={theme.mutedTextClass}>
+                  RRR{' '}
+                  <strong style={{ color: theme.secondaryAccent }} className="text-base ml-1">
+                    {scoreState.requiredRunRate.toFixed(2)}
+                  </strong>
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Right Bowler & Last 6 Deliveries */}
         <div className="col-span-5 px-7 py-4 flex items-center justify-between gap-6">
           <div className="min-w-0 space-y-1.5">
-            <div className="flex items-center gap-3.5">
-              <HdTeamEmblem team={bowlingTeam} fallbackCode="BWL" size="md" />
-              <div className="min-w-0">
-                <p
-                  className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}
-                >
-                  BOWLER
+            {bowler.name && (
+              <>
+                <div className="flex items-center gap-3.5">
+                  <HdTeamEmblem team={bowlingTeam} fallbackCode="BWL" size="md" />
+                  <div className="min-w-0">
+                    <p
+                      className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}
+                    >
+                      BOWLER
+                    </p>
+                    <p className={`font-sans text-2xl font-extrabold truncate leading-tight ${theme.titleTextClass}`}>
+                      {bowler.name}
+                    </p>
+                  </div>
+                </div>
+                <p className="font-mono-tabular text-lg font-bold pl-1">
+                  <span style={{ color: theme.primaryAccent }}>
+                    {bowler.wickets}-{bowler.runsConceded}
+                  </span>{' '}
+                  <span className={`text-base font-semibold ${theme.mutedTextClass}`}>
+                    ({bowler.overs} ov · Econ {bowler.economy})
+                  </span>
                 </p>
-                <p className={`font-sans text-2xl font-extrabold truncate leading-tight ${theme.titleTextClass}`}>
-                  {bowler.name}
-                </p>
-              </div>
-            </div>
-            <p className="font-mono-tabular text-lg font-bold pl-1">
-              <span style={{ color: theme.primaryAccent }}>
-                {bowler.wickets}-{bowler.runsConceded}
-              </span>{' '}
-              <span className={`text-base font-semibold ${theme.mutedTextClass}`}>
-                ({bowler.overs} ov · Econ {bowler.economy})
-              </span>
-            </p>
+              </>
+            )}
           </div>
 
-          <div className="shrink-0 space-y-2 text-right">
-            <p
-              className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}
-            >
-              {isFreshOver
-                ? scoreState.legalBalls > 0
-                  ? `OVER ${Math.floor(scoreState.legalBalls / 6) + 1} · NEW BOWLER`
-                  : 'THIS OVER'
-                : `THIS OVER (${Math.floor(scoreState.legalBalls / 6) + (scoreState.legalBalls > 0 && scoreState.legalBalls % 6 === 0 ? 0 : 1)})`}
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              {visibleOverBalls.map((ball, i) => {
-                const isLatestFxBall = Boolean(fxPalette && i === visibleOverBalls.length - 1);
-                return (
-                  <motion.span
-                    key={`${ball}-${i}-${scoreState.legalBalls}`}
-                    initial={{ scale: 0.72, opacity: 0 }}
-                    animate={
-                      isLatestFxBall
-                        ? { scale: [1, 1.24, 1.08, 1], opacity: 1 }
-                        : { scale: 1, opacity: 1 }
-                    }
-                    transition={
-                      isLatestFxBall
-                        ? { duration: 0.55, ease: [0.16, 1, 0.3, 1] }
-                        : { duration: 0.2, delay: i * 0.025, ease: [0.16, 1, 0.3, 1] }
-                    }
-                    style={
-                      isLatestFxBall && fxPalette
-                        ? { boxShadow: `0 0 0 3px ${fxPalette.accent}, 0 0 18px ${fxPalette.accent}` }
-                        : undefined
-                    }
-                    className={`min-w-10 h-10 px-2 rounded-full flex items-center justify-center font-mono-tabular text-sm font-extrabold border-2 will-change-transform ${getThemedBallBadgeTone(
-                      ball,
-                      theme
-                    )}`}
+          {showRecentBalls && (
+            <div className="shrink-0 space-y-2 text-right">
+              <p
+                className={`text-xs font-extrabold uppercase tracking-widest ${theme.labelTextClass}`}
+              >
+                {isFreshOver
+                  ? scoreState.legalBalls > 0
+                    ? `OVER ${Math.floor(scoreState.legalBalls / 6) + 1} · NEW BOWLER`
+                    : 'THIS OVER'
+                  : `THIS OVER (${Math.floor(scoreState.legalBalls / 6) + (scoreState.legalBalls > 0 && scoreState.legalBalls % 6 === 0 ? 0 : 1)})`}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                {visibleOverBalls.map((ball, i) => {
+                  const isLatestFxBall = Boolean(fxPalette && i === visibleOverBalls.length - 1);
+                  return (
+                    <motion.span
+                      key={`${ball}-${i}-${scoreState.legalBalls}`}
+                      initial={{ scale: 0.72, opacity: 0 }}
+                      animate={
+                        isLatestFxBall
+                          ? { scale: [1, 1.24, 1.08, 1], opacity: 1 }
+                          : { scale: 1, opacity: 1 }
+                      }
+                      transition={
+                        isLatestFxBall
+                          ? { duration: 0.55, ease: [0.16, 1, 0.3, 1] }
+                          : { duration: 0.2, delay: i * 0.025, ease: [0.16, 1, 0.3, 1] }
+                      }
+                      style={
+                        isLatestFxBall && fxPalette
+                          ? { boxShadow: `0 0 0 3px ${fxPalette.accent}, 0 0 18px ${fxPalette.accent}` }
+                          : undefined
+                      }
+                      className={`min-w-10 h-10 px-2 rounded-full flex items-center justify-center font-mono-tabular text-sm font-extrabold border-2 will-change-transform ${getThemedBallBadgeTone(
+                        ball,
+                        theme
+                      )}`}
+                    >
+                      {ball}
+                    </motion.span>
+                  );
+                })}
+                {Array.from({ length: emptySlots }).map((_, idx) => (
+                  <span
+                    key={`slot-${idx}`}
+                    className={`w-10 h-10 rounded-full border-2 border-dashed flex items-center justify-center font-mono-tabular text-xs font-bold opacity-40 ${
+                      theme.isLight ? 'border-slate-500 text-slate-600' : 'border-white/45 text-white/60'
+                    }`}
+                    aria-hidden="true"
                   >
-                    {ball}
-                  </motion.span>
-                );
-              })}
-              {Array.from({ length: emptySlots }).map((_, idx) => (
-                <span
-                  key={`slot-${idx}`}
-                  className={`w-10 h-10 rounded-full border-2 border-dashed flex items-center justify-center font-mono-tabular text-xs font-bold opacity-40 ${
-                    theme.isLight ? 'border-slate-500 text-slate-600' : 'border-white/45 text-white/60'
-                  }`}
-                  aria-hidden="true"
-                >
-                  ·
-                </span>
-              ))}
+                    ·
+                  </span>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
       </motion.div>

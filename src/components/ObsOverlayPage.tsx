@@ -30,6 +30,7 @@ import {
   MatchResultGraphic,
   NoBallAnimationGraphic,
   OverCompleteGraphic,
+  OverlayTemplateRenderer,
   PartnershipCardGraphic,
   PlayerCardGraphic,
   PlayerOfMatchGraphic,
@@ -39,17 +40,34 @@ import {
   VerticalScoreboardGraphic,
   VictoryCelebrationFx,
   WicketAnimationGraphic,
+  DEFAULT_OVERLAY_CLIENT_OPTIONS,
   DEFAULT_OVERLAY_THEME,
+  getEventDurationByMode,
+  getOverlayAlertDurationMs,
+  getOverlaySizeScale,
+  isEventAnimationAllowed,
+  isValidOverlayTemplateId,
   loadSeenAnimationIds,
   mergeSeenAnimationIds,
   normalizeAnimationType,
   normalizeOverlayThemeId,
+  parseOverlayClientOptions,
+  playOverlayCueSound,
+  resolveEffectiveVisibility,
   resolveMatchResultDetails,
+  resolveOverlayTemplate,
   resolveOverlayTheme,
   saveSeenAnimationIds,
   shouldTriggerOverlayAnimation,
   type OverlayAnimationEvent,
+  type OverlayAnimationIntensity,
+  type OverlayAnimationIntensityMode,
+  type OverlayClientOptions,
+  type OverlayPlacement,
   type OverlayRenderData,
+  type OverlaySizeMode,
+  type OverlayTemplateId,
+  type OverlayVisibilityConfig,
 } from './overlay';
 
 interface ObsCanvasStageProps {
@@ -57,9 +75,21 @@ interface ObsCanvasStageProps {
   activeAlert: OverlayAnimationEvent | null;
   layoutOverride?: BroadcastSettingsDoc['layoutMode'];
   themeOverride?: OverlayThemeId;
+  templateIdOverride?: OverlayTemplateId;
+  visibilityOverride?: Partial<OverlayVisibilityConfig>;
+  sizeOverride?: OverlaySizeMode;
+  placementOverride?: OverlayPlacement;
+  safeAreaOverride?: number;
+  animationIntensityModeOverride?: OverlayAnimationIntensityMode;
+  sponsorTextOverride?: string;
+  intensityOverride?: OverlayAnimationIntensity;
+  showSponsorOverride?: boolean;
+  showRunRateOverride?: boolean;
+  showRecentBallsOverride?: boolean;
   containerWidth?: number;
   containerHeight?: number;
   forceLandscape1920?: boolean;
+  forcePortrait1080?: boolean;
 }
 
 export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
@@ -67,13 +97,70 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
   activeAlert,
   layoutOverride,
   themeOverride,
+  templateIdOverride,
+  visibilityOverride,
+  sizeOverride,
+  placementOverride,
+  safeAreaOverride,
+  animationIntensityModeOverride,
+  sponsorTextOverride,
+  intensityOverride = 'medium',
+  showSponsorOverride,
+  showRunRateOverride = true,
+  showRecentBallsOverride = true,
   containerWidth,
   containerHeight,
   forceLandscape1920 = false,
+  forcePortrait1080 = false,
 }) => {
   const effectiveLayout = layoutOverride ?? data.settings.layoutMode;
   const effectiveThemeId = themeOverride ?? data.settings.overlayTheme ?? DEFAULT_OVERLAY_THEME;
   const activeTheme = resolveOverlayTheme(effectiveThemeId);
+
+  const rawTemplateId = templateIdOverride ?? data.settings.templateId;
+  const hasExplicitTemplate = isValidOverlayTemplateId(rawTemplateId);
+  const resolvedTpl = resolveOverlayTemplate(hasExplicitTemplate ? rawTemplateId : undefined);
+  const isEventCardTemplate = resolvedTpl.groupId === 'events';
+  const useCustomTemplateRenderer = hasExplicitTemplate && !isEventCardTemplate;
+
+  const effectiveSize: OverlaySizeMode = sizeOverride ?? data.settings.overlaySize ?? 'normal';
+  const effectivePlacement: OverlayPlacement =
+    placementOverride ?? data.settings.overlayPlacement ?? 'center';
+  const effectiveSafeArea = Math.max(
+    0,
+    Math.min(96, Math.round(safeAreaOverride ?? data.settings.safeAreaPx ?? 40))
+  );
+  const effectiveIntensityMode: OverlayAnimationIntensityMode =
+    animationIntensityModeOverride ??
+    data.settings.animationIntensity ??
+    (intensityOverride === 'low' ? 'subtle' : 'standard');
+  const effectiveSponsorText = sponsorTextOverride ?? data.settings.sponsorText ?? '';
+
+  const effectiveVisibility: OverlayVisibilityConfig = useMemo(() => {
+    const base = resolveEffectiveVisibility(
+      visibilityOverride ?? (data.settings.visibilityFlags as Partial<OverlayVisibilityConfig> | undefined)
+    );
+    if (!showRunRateOverride) {
+      base.showCurrentRunRate = false;
+      base.showRequiredRunRate = false;
+    }
+    if (!showRecentBallsOverride) {
+      base.showLastSixBalls = false;
+      base.showCurrentOverBalls = false;
+    }
+    if (showSponsorOverride === false) {
+      base.showTournamentLogo = false;
+      base.showSponsorText = false;
+    }
+    return base;
+  }, [
+    data.settings.visibilityFlags,
+    showRecentBallsOverride,
+    showRunRateOverride,
+    showSponsorOverride,
+    visibilityOverride,
+  ]);
+
   const themedData: OverlayRenderData = useMemo(
     () =>
       data.settings.overlayTheme === effectiveThemeId
@@ -87,15 +174,20 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
           },
     [data, effectiveThemeId]
   );
-  const isVertical = effectiveLayout === '9:16';
-  const isLowerThird = effectiveLayout === 'LOWER_THIRD';
+
+  const isVertical =
+    useCustomTemplateRenderer
+      ? resolvedTpl.groupId === 'vertical'
+      : effectiveLayout === '9:16';
+  const isLowerThird = !useCustomTemplateRenderer && effectiveLayout === 'LOWER_THIRD';
 
   const usePortraitCanvas =
-    !forceLandscape1920 &&
-    isVertical &&
-    typeof containerWidth === 'number' &&
-    typeof containerHeight === 'number' &&
-    containerHeight > containerWidth;
+    forcePortrait1080 ||
+    (!forceLandscape1920 &&
+      isVertical &&
+      typeof containerWidth === 'number' &&
+      typeof containerHeight === 'number' &&
+      containerHeight > containerWidth);
 
   const canvasW = usePortraitCanvas ? 1080 : 1920;
   const canvasH = usePortraitCanvas ? 1920 : 1080;
@@ -109,6 +201,11 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
   const isExact1to1 = Math.abs(scale - 1) < 0.001;
 
   const { activeOverlayGraphic, showSponsorBanner } = themedData.settings;
+  const effectiveShowSponsor =
+    showSponsorOverride !== undefined ? showSponsorBanner && showSponsorOverride : showSponsorBanner;
+  const isLowIntensity = effectiveIntensityMode === 'subtle' || intensityOverride === 'low';
+  const sizeScale = getOverlaySizeScale(effectiveSize);
+
 
   const renderCenterGraphic = () => {
     if (activeAlert) {
@@ -133,6 +230,7 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
             key={`anim-${activeAlert.eventId}`}
             data={themedData}
             kicker="NEW BOWLER INTO THE ATTACK"
+            ignoreSpotlight
           />
         );
       }
@@ -142,6 +240,7 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
             key={`anim-${activeAlert.eventId}`}
             data={themedData}
             kicker="NEW BATTER AT THE CREASE"
+            ignoreSpotlight
           />
         );
       }
@@ -153,7 +252,7 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
           <MatchResultGraphic
             key={`anim-${activeAlert.eventId}`}
             data={themedData}
-            celebrationIntensity="full"
+            celebrationIntensity={isLowIntensity ? 'subtle' : 'full'}
             showProgressBar
             hideBackdropFx
           />
@@ -233,9 +332,11 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
         data-canvas={`${canvasW}x${canvasH}`}
         data-layout={effectiveLayout}
         data-theme={effectiveThemeId}
+        data-template={useCustomTemplateRenderer ? resolvedTpl.id : 'legacy'}
         style={{
           width: `${canvasW}px`,
           height: `${canvasH}px`,
+          padding: `${effectiveSafeArea}px`,
           ...(isExact1to1
             ? {}
             : {
@@ -245,23 +346,25 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
           textRendering: 'geometricPrecision',
           WebkitFontSmoothing: 'antialiased',
         }}
-        className="bg-transparent text-white relative flex flex-col justify-between p-10 pointer-events-none select-none antialiased"
+        className="bg-transparent text-white relative flex flex-col justify-between pointer-events-none select-none antialiased"
       >
         {/* Full-canvas Victory Fireworks & Confetti layer scoped cleanly to 1920x1080/1080x1920 stage */}
         {(() => {
           const isWinAlert = activeAlert?.type === 'MATCH_RESULT';
           const isAutoWin =
+            effectiveVisibility.showMatchResultCard &&
             (themedData.scoreState.status === 'COMPLETED' || themedData.match.status === 'COMPLETED') &&
             activeOverlayGraphic === 'NONE';
           const isResultCard = activeOverlayGraphic === 'RESULT' && !activeAlert;
           if (!isWinAlert && !isAutoWin && !isResultCard) return null;
+          if (effectiveIntensityMode === 'off') return null;
           const res = resolveMatchResultDetails(themedData);
           if (res.outcomeKind !== 'WIN' && !isWinAlert) return null;
           return (
             <VictoryCelebrationFx
               primaryColor={res.winnerTeam?.primaryColor || activeTheme.primaryAccent}
               secondaryColor={res.winnerTeam?.secondaryColor || activeTheme.secondaryAccent}
-              intensity={isWinAlert ? 'full' : 'subtle'}
+              intensity={isWinAlert && !isLowIntensity ? 'full' : 'subtle'}
               className="z-0"
             />
           );
@@ -269,27 +372,53 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
 
         {/* Top Broadcast Bug & Format Tag */}
         <div className="relative z-10 flex items-start justify-between gap-6">
-          {showSponsorBanner && !isLowerThird ? (
+          {effectiveShowSponsor &&
+          !isLowerThird &&
+          (effectiveVisibility.showVclLogo ||
+            effectiveVisibility.showTournamentLogo ||
+            effectiveVisibility.showTournamentName ||
+            (effectiveVisibility.showSponsorText && effectiveSponsorText)) ? (
             <div
               className={`inline-flex items-center gap-3.5 px-6 py-3 ${activeTheme.shapeClass} ${activeTheme.bugSurfaceClass}`}
             >
-              <VclLogo size={32} compact />
-              <span
-                style={{ color: activeTheme.isLight ? '#0F172A' : activeTheme.primaryAccent }}
-                className="font-display text-2xl font-extrabold tracking-wide uppercase leading-none"
-              >
-                {themedData.tournament?.name ?? 'VILLAGE CRICKET LIVE'}
-              </span>
+              {effectiveVisibility.showVclLogo && <VclLogo size={32} compact />}
+              <div className="flex flex-col leading-tight">
+                {(effectiveVisibility.showTournamentName || effectiveVisibility.showTournamentLogo) && (
+                  <span
+                    style={{ color: activeTheme.isLight ? '#0F172A' : activeTheme.primaryAccent }}
+                    className="font-display text-2xl font-extrabold tracking-wide uppercase leading-none"
+                  >
+                    {themedData.tournament?.name ?? 'VILLAGE CRICKET LIVE'}
+                  </span>
+                )}
+                {effectiveVisibility.showSponsorText && effectiveSponsorText && (
+                  <span className="text-xs font-semibold tracking-wider uppercase opacity-85 mt-1">
+                    {effectiveSponsorText}
+                  </span>
+                )}
+              </div>
             </div>
           ) : (
             <div />
           )}
 
-          <div
-            style={{ color: activeTheme.isLight ? '#B45309' : activeTheme.secondaryAccent }}
-            className={`px-5 py-2.5 ${activeTheme.shapeClass} ${activeTheme.bugSurfaceClass} font-mono-tabular text-lg font-extrabold tracking-wider uppercase leading-none`}
-          >
-            {themedData.match.ballType} · {themedData.scoreState.oversPerInnings ?? themedData.match.overs} OV
+          <div className="flex items-center gap-3">
+            {effectiveVisibility.showVenue && themedData.match.venue && (
+              <div
+                className={`px-4 py-2.5 ${activeTheme.shapeClass} ${activeTheme.bugSurfaceClass} text-sm font-semibold uppercase tracking-wide opacity-90`}
+              >
+                {themedData.match.venue}
+              </div>
+            )}
+            {effectiveVisibility.showMatchStatus && (
+              <div
+                style={{ color: activeTheme.isLight ? '#B45309' : activeTheme.secondaryAccent }}
+                className={`px-5 py-2.5 ${activeTheme.shapeClass} ${activeTheme.bugSurfaceClass} font-mono-tabular text-lg font-extrabold tracking-wider uppercase leading-none`}
+              >
+                {themedData.scoreState.status === 'LIVE' ? 'LIVE · ' : ''}
+                {themedData.match.ballType} · {themedData.scoreState.oversPerInnings ?? themedData.match.overs} OV
+              </div>
+            )}
           </div>
         </div>
 
@@ -298,8 +427,21 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
           <AnimatePresence mode="wait">{renderCenterGraphic()}</AnimatePresence>
         </div>
 
-        {/* Bottom Scoreboard Graphic (Main 16:9 / Compact Lower-Third / Vertical 9:16) */}
+        {/* Bottom Scoreboard Graphic (25-Template Design Renderer OR Legacy Fallback) */}
         <div
+          style={
+            sizeScale !== 1
+              ? {
+                  transform: `scale(${sizeScale})`,
+                  transformOrigin:
+                    effectivePlacement === 'left'
+                      ? 'bottom left'
+                      : effectivePlacement === 'right'
+                      ? 'bottom right'
+                      : 'bottom center',
+                }
+              : undefined
+          }
           className={`relative z-10 ${
             isVertical
               ? usePortraitCanvas
@@ -309,27 +451,51 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
           }`}
         >
           <AnimatePresence mode="wait">
-            {isVertical ? (
+            {useCustomTemplateRenderer ? (
+              <OverlayTemplateRenderer
+                key={`tpl-${resolvedTpl.id}`}
+                templateId={resolvedTpl.id}
+                data={themedData}
+                visibility={effectiveVisibility}
+                activeAlert={activeAlert}
+                sizeMode={effectiveSize}
+                placement={effectivePlacement}
+                sponsorText={effectiveSponsorText}
+              />
+            ) : isVertical ? (
               <VerticalScoreboardGraphic
                 key="score-vertical"
                 data={themedData}
                 activeAlert={activeAlert}
+                showRunRate={effectiveVisibility.showCurrentRunRate || effectiveVisibility.showRequiredRunRate}
+                showRecentBalls={effectiveVisibility.showLastSixBalls || effectiveVisibility.showCurrentOverBalls}
               />
             ) : isLowerThird ? (
               <CompactLowerThirdGraphic
                 key="score-lower-third"
                 data={themedData}
                 activeAlert={activeAlert}
+                showRunRate={effectiveVisibility.showCurrentRunRate || effectiveVisibility.showRequiredRunRate}
+                showRecentBalls={effectiveVisibility.showLastSixBalls || effectiveVisibility.showCurrentOverBalls}
               />
             ) : (
               <MainScoreboardGraphic
                 key="score-main"
                 data={themedData}
                 activeAlert={activeAlert}
+                showRunRate={effectiveVisibility.showCurrentRunRate || effectiveVisibility.showRequiredRunRate}
+                showRecentBalls={effectiveVisibility.showLastSixBalls || effectiveVisibility.showCurrentOverBalls}
               />
             )}
           </AnimatePresence>
         </div>
+
+        {/* Optional subtle corner watermark (off by default) */}
+        {effectiveVisibility.showWatermark && (
+          <div className="absolute bottom-3 right-5 z-20 text-[13px] font-bold uppercase tracking-[0.22em] text-white/35">
+            Village Cricket Live
+          </div>
+        )}
       </div>
     </div>
   );
@@ -381,7 +547,21 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
   const initialSettingsHydratedRef = useRef<boolean>(false);
   const prevScoreStatusRef = useRef<LiveScoreStateDoc['status'] | null>(null);
   const alertTimerRef = useRef<number | undefined>(undefined);
+  const alertQueueRef = useRef<OverlayAnimationEvent[]>([]);
+  const activeAlertRef = useRef<OverlayAnimationEvent | null>(null);
   const [activeAlert, setActiveAlert] = useState<OverlayAnimationEvent | null>(null);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   useEffect(() => {
     const initialIds: string[] = [];
@@ -398,6 +578,8 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
     initialScoreHydratedRef.current = false;
     initialSettingsHydratedRef.current = false;
     prevScoreStatusRef.current = null;
+    alertQueueRef.current = [];
+    activeAlertRef.current = null;
     setActiveAlert(null);
     // Intentionally scoped to match.id transitions
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -419,6 +601,37 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
     return normalizeOverlayThemeId(param);
   }, []);
 
+  const queryTemplate = useMemo<OverlayTemplateId | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const param = new URLSearchParams(window.location.search).get('template');
+    if (!param || !isValidOverlayTemplateId(param)) return null;
+    return param;
+  }, []);
+
+  const clientOptions = useMemo<OverlayClientOptions>(() => {
+    if (typeof window === 'undefined') return DEFAULT_OVERLAY_CLIENT_OPTIONS;
+    return parseOverlayClientOptions(window.location.search);
+  }, []);
+
+  const effectiveIntensity: OverlayAnimationIntensity = prefersReducedMotion
+    ? 'low'
+    : clientOptions.intensity;
+  const effectiveIntensityRef = useRef<OverlayAnimationIntensity>(effectiveIntensity);
+  effectiveIntensityRef.current = effectiveIntensity;
+
+  const effectiveIntensityMode: OverlayAnimationIntensityMode = prefersReducedMotion
+    ? 'subtle'
+    : settings.animationIntensity ?? (clientOptions.intensity === 'low' ? 'subtle' : 'standard');
+  const effectiveIntensityModeRef = useRef<OverlayAnimationIntensityMode>(effectiveIntensityMode);
+  effectiveIntensityModeRef.current = effectiveIntensityMode;
+
+  const settingsVisibilityRef = useRef<OverlayVisibilityConfig>(
+    resolveEffectiveVisibility(settings.visibilityFlags as Partial<OverlayVisibilityConfig> | undefined)
+  );
+  settingsVisibilityRef.current = resolveEffectiveVisibility(
+    settings.visibilityFlags as Partial<OverlayVisibilityConfig> | undefined
+  );
+
   // Enforce true alpha transparency on document root for OBS Browser Source
   useEffect(() => {
     const prevHtmlBg = document.documentElement.style.background;
@@ -438,6 +651,25 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  const playNextQueuedAlert = () => {
+    const next = alertQueueRef.current.shift() ?? null;
+    activeAlertRef.current = next;
+    setActiveAlert(next);
+    if (!next) return;
+
+    if (clientOptions.soundEnabled) {
+      playOverlayCueSound(next.type);
+    }
+
+    const durationMs =
+      getEventDurationByMode(next.type, effectiveIntensityModeRef.current) ||
+      getOverlayAlertDurationMs(next.type, effectiveIntensityRef.current);
+    alertTimerRef.current = window.setTimeout(() => {
+      alertTimerRef.current = undefined;
+      playNextQueuedAlert();
+    }, durationMs);
+  };
 
   const triggerAnimationIfNew = (
     eventId: string | undefined,
@@ -460,22 +692,28 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
     seenIdsRef.current = merged;
     saveSeenAnimationIds(match.id, merged);
 
-    if (alertTimerRef.current) {
-      window.clearTimeout(alertTimerRef.current);
+    // Gate playback by Group F toggles and animationIntensity mode
+    if (
+      !isEventAnimationAllowed(
+        type,
+        settingsVisibilityRef.current,
+        effectiveIntensityModeRef.current
+      )
+    ) {
+      return;
     }
-    setActiveAlert({ eventId, type });
-    const durationMs =
-      type === 'MATCH_RESULT'
-        ? 8500
-        : type === 'OVER_COMPLETE' ||
-            type === 'NEW_BATTER' ||
-            type === 'NEW_BOWLER' ||
-            type === 'INNINGS_BREAK'
-          ? 5000
-          : 3600;
-    alertTimerRef.current = window.setTimeout(() => {
-      setActiveAlert(null);
-    }, durationMs);
+
+    // Bounded sequential queue (max 3 pending; drop oldest on overflow) so rapid balls never cut off animations
+    const incoming: OverlayAnimationEvent = { eventId, type };
+    if (!activeAlertRef.current) {
+      alertQueueRef.current.push(incoming);
+      playNextQueuedAlert();
+    } else {
+      if (alertQueueRef.current.length >= 3) {
+        alertQueueRef.current.shift();
+      }
+      alertQueueRef.current.push(incoming);
+    }
   };
 
   useEffect(() => {
@@ -668,6 +906,12 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
         activeAlert={activeAlert}
         layoutOverride={queryLayout ?? undefined}
         themeOverride={queryTheme ?? undefined}
+        templateIdOverride={queryTemplate ?? undefined}
+        intensityOverride={effectiveIntensity}
+        animationIntensityModeOverride={effectiveIntensityMode}
+        showSponsorOverride={clientOptions.showSponsorBug}
+        showRunRateOverride={clientOptions.showRunRate}
+        showRecentBallsOverride={clientOptions.showRecentBalls}
         containerWidth={viewportSize.w}
         containerHeight={viewportSize.h}
       />

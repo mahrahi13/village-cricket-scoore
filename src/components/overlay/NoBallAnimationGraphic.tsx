@@ -126,21 +126,25 @@ export const NoBallAnimationGraphic: React.FC<{ data: OverlayRenderData }> = ({ 
         </motion.h2>
 
         <div className="flex items-center gap-4 pt-1 font-mono-tabular">
-          <span
-            className={`text-2xl font-extrabold ${
-              theme.isLight ? 'text-[#0F172A]' : 'text-white'
-            }`}
-          >
-            {bowler.name}
-          </span>
-          <span
-            style={{ background: theme.isLight ? '#FEF3C7' : 'rgba(245,158,11,0.2)' }}
-            className={`px-3 py-1 rounded-lg text-lg font-bold ${
-              theme.isLight ? 'text-[#B45309]' : 'text-[#FDE68A]'
-            }`}
-          >
-            {bowler.wickets}-{bowler.runsConceded} ({bowler.overs})
-          </span>
+          {bowler.name && (
+            <>
+              <span
+                className={`text-2xl font-extrabold ${
+                  theme.isLight ? 'text-[#0F172A]' : 'text-white'
+                }`}
+              >
+                {bowler.name}
+              </span>
+              <span
+                style={{ background: theme.isLight ? '#FEF3C7' : 'rgba(245,158,11,0.2)' }}
+                className={`px-3 py-1 rounded-lg text-lg font-bold ${
+                  theme.isLight ? 'text-[#B45309]' : 'text-[#FDE68A]'
+                }`}
+              >
+                {bowler.wickets}-{bowler.runsConceded} ({bowler.overs})
+              </span>
+            </>
+          )}
           <span className={`text-base font-semibold ${theme.mutedTextClass}`}>
             Next ball is a Free Hit
           </span>
