@@ -382,10 +382,62 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidOverlayVisibility(v) {
+      return v is map &&
+        v.keys().hasOnly([
+          'showTournamentName', 'showTeamFullNames', 'showTeamAbbreviations',
+          'showTeamLogos', 'showVenue', 'showMatchStatus',
+          'showRunsWickets', 'showOvers', 'showInningsLabel',
+          'showTarget', 'showCurrentRunRate', 'showRequiredRunRate',
+          'showStriker', 'showNonStriker', 'showBatterRunsBalls',
+          'showStrikerIndicator', 'showBatterBoundaries',
+          'showBowlerName', 'showBowlerFigures', 'showCurrentOverBalls',
+          'showLastSixBalls', 'showDeliveryMarkers', 'showOverSummary',
+          'showFourAnim', 'showSixAnim', 'showWicketAnim',
+          'showOverCompleteCard', 'showInningsBreakCard', 'showMatchResultCard',
+          'showVclLogo', 'showTournamentLogo', 'showSponsorText', 'showWatermark'
+        ]) &&
+        (!('showTournamentName' in v) || v.showTournamentName is bool) &&
+        (!('showTeamFullNames' in v) || v.showTeamFullNames is bool) &&
+        (!('showTeamAbbreviations' in v) || v.showTeamAbbreviations is bool) &&
+        (!('showTeamLogos' in v) || v.showTeamLogos is bool) &&
+        (!('showVenue' in v) || v.showVenue is bool) &&
+        (!('showMatchStatus' in v) || v.showMatchStatus is bool) &&
+        (!('showRunsWickets' in v) || v.showRunsWickets is bool) &&
+        (!('showOvers' in v) || v.showOvers is bool) &&
+        (!('showInningsLabel' in v) || v.showInningsLabel is bool) &&
+        (!('showTarget' in v) || v.showTarget is bool) &&
+        (!('showCurrentRunRate' in v) || v.showCurrentRunRate is bool) &&
+        (!('showRequiredRunRate' in v) || v.showRequiredRunRate is bool) &&
+        (!('showStriker' in v) || v.showStriker is bool) &&
+        (!('showNonStriker' in v) || v.showNonStriker is bool) &&
+        (!('showBatterRunsBalls' in v) || v.showBatterRunsBalls is bool) &&
+        (!('showStrikerIndicator' in v) || v.showStrikerIndicator is bool) &&
+        (!('showBatterBoundaries' in v) || v.showBatterBoundaries is bool) &&
+        (!('showBowlerName' in v) || v.showBowlerName is bool) &&
+        (!('showBowlerFigures' in v) || v.showBowlerFigures is bool) &&
+        (!('showCurrentOverBalls' in v) || v.showCurrentOverBalls is bool) &&
+        (!('showLastSixBalls' in v) || v.showLastSixBalls is bool) &&
+        (!('showDeliveryMarkers' in v) || v.showDeliveryMarkers is bool) &&
+        (!('showOverSummary' in v) || v.showOverSummary is bool) &&
+        (!('showFourAnim' in v) || v.showFourAnim is bool) &&
+        (!('showSixAnim' in v) || v.showSixAnim is bool) &&
+        (!('showWicketAnim' in v) || v.showWicketAnim is bool) &&
+        (!('showOverCompleteCard' in v) || v.showOverCompleteCard is bool) &&
+        (!('showInningsBreakCard' in v) || v.showInningsBreakCard is bool) &&
+        (!('showMatchResultCard' in v) || v.showMatchResultCard is bool) &&
+        (!('showVclLogo' in v) || v.showVclLogo is bool) &&
+        (!('showTournamentLogo' in v) || v.showTournamentLogo is bool) &&
+        (!('showSponsorText' in v) || v.showSponsorText is bool) &&
+        (!('showWatermark' in v) || v.showWatermark is bool);
+    }
+
     function isValidBroadcastSettings(data) {
       return data.keys().hasAll(['layoutMode', 'activeOverlayGraphic', 'showSponsorBanner', 'updatedAt']) &&
         data.keys().hasOnly([
           'layoutMode', 'activeOverlayGraphic', 'showSponsorBanner', 'overlayTheme',
+          'templateId', 'overlaySize', 'overlayPlacement', 'safeAreaPx',
+          'animationIntensity', 'sponsorText', 'visibilityFlags',
           'manualAnimationEventId', 'manualAnimationType',
           'spotlightPlayerId', 'spotlightTeamId', 'spotlightBatter2Id',
           'updatedAt'
@@ -393,7 +445,20 @@ service cloud.firestore {
         data.layoutMode in ['16:9', 'LOWER_THIRD', '9:16'] &&
         data.activeOverlayGraphic in ['NONE', 'MATCH_INTRO', 'TOSS', 'OVER_COMPLETE', 'INNINGS_BREAK', 'RESULT', 'POTM', 'PLAYER_CARD', 'BOWLER_CARD', 'PARTNERSHIP', 'SQUAD_LIST'] &&
         data.showSponsorBanner is bool &&
-        (!('overlayTheme' in data) || data.overlayTheme in ['vcl-pro', 'ipl-gold', 'glass-broadcast', 'esports-slate', 'bengal-tiger', 'obsidian-rose', 'royal-emerald', 'arctic-glass', 'copper-stadium', 'midnight-sapphire']) &&
+        (!('overlayTheme' in data) || data.overlayTheme in ['vcl-pro', 'ipl-gold', 'glass-broadcast', 'esports-slate', 'bengal-tiger', 'obsidian-rose', 'royal-emerald', 'arctic-glass', 'copper-stadium', 'midnight-sapphire', 'monochrome-hc']) &&
+        (!('templateId' in data) || data.templateId in [
+          'classic-tv-lt', 'split-team-bar', 'centered-capsule', 'angled-ribbon', 'corner-score-bug',
+          'slim-ticker', 'two-row-compact', 'corner-badge', 'floating-pill', 'minimal-strip',
+          'batter-bowler-split', 'striker-spotlight', 'recent-balls-rail', 'chase-pressure', 'partnership-panel',
+          'v-stacked-cards', 'v-score-tower', 'v-header-center-bottom', 'v-split-panels', 'v-social-short',
+          'event-boundary-card', 'event-wicket-card', 'event-over-card', 'event-break-card', 'event-result-card'
+        ]) &&
+        (!('overlaySize' in data) || data.overlaySize in ['compact', 'normal', 'large']) &&
+        (!('overlayPlacement' in data) || data.overlayPlacement in ['left', 'center', 'right']) &&
+        (!('safeAreaPx' in data) || (data.safeAreaPx is int && data.safeAreaPx >= 0 && data.safeAreaPx <= 96)) &&
+        (!('animationIntensity' in data) || data.animationIntensity in ['off', 'subtle', 'standard']) &&
+        (!('sponsorText' in data) || (data.sponsorText is string && data.sponsorText.size() <= 80)) &&
+        (!('visibilityFlags' in data) || isValidOverlayVisibility(data.visibilityFlags)) &&
         (!('manualAnimationEventId' in data) || (data.manualAnimationEventId is string && data.manualAnimationEventId.size() <= 128)) &&
         (!('manualAnimationType' in data) || data.manualAnimationType in ['FOUR', 'SIX', 'NO_BALL', 'WICKET', 'OVER_COMPLETE', 'NEW_BATTER', 'NEW_BOWLER', 'INNINGS_BREAK', 'MATCH_RESULT']) &&
         (!('spotlightPlayerId' in data) || (data.spotlightPlayerId is string && data.spotlightPlayerId.size() <= 128)) &&

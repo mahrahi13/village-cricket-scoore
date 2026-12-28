@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/utils/vclLogic.test.ts src/utils/cricketEngine.test.ts src/utils/offlineQueue.test.ts src/utils/i18n.test.ts src/utils/publicScorecard.test.ts src/utils/seoMetadata.test.ts src/utils/tournamentAnalytics.test.ts src/utils/phase9Production.test.ts src/components/overlay/overlayUtils.test.ts firestore.rules.test.ts server.test.ts"
+    "test": "tsx --test src/utils/vclLogic.test.ts src/utils/cricketEngine.test.ts src/utils/formatRules.test.ts src/utils/offlineQueue.test.ts src/utils/i18n.test.ts src/utils/publicScorecard.test.ts src/utils/seoMetadata.test.ts src/utils/tournamentAnalytics.test.ts src/utils/phase9Production.test.ts src/components/overlay/overlayUtils.test.ts src/components/overlay/overlayPreferences.test.ts src/components/overlay/overlayDesignSystem.test.ts firestore.rules.test.ts server.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

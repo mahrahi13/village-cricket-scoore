@@ -92,6 +92,19 @@ test('firestore.rules enforces Eight Pillars security invariants and RBAC non-es
   assert.match(rulesContent, /'NEW_BATTER'/);
   assert.match(rulesContent, /'NEW_BOWLER'/);
   assert.match(rulesContent, /'INNINGS_BREAK'/);
+  // 25-template design library & A-G visibility controls validated
+  assert.match(rulesContent, /function isValidOverlayVisibility\(v\)/);
+  assert.match(rulesContent, /'monochrome-hc'/);
+  assert.match(rulesContent, /templateId/);
+  assert.match(rulesContent, /overlaySize/);
+  assert.match(rulesContent, /overlayPlacement/);
+  assert.match(rulesContent, /safeAreaPx/);
+  assert.match(rulesContent, /animationIntensity/);
+  assert.match(rulesContent, /sponsorText/);
+  assert.match(rulesContent, /visibilityFlags/);
+  assert.match(rulesContent, /'classic-tv-lt'/);
+  assert.match(rulesContent, /'v-social-short'/);
+  assert.match(rulesContent, /'event-result-card'/);
   // Phase 8 tournament analytics, ICC NRR summaries, No Result, and player leaderboard fields validated
   assert.match(rulesContent, /function isValidInningsSummary\(summary\)/);
   assert.match(rulesContent, /function isValidPlayerPerfItem\(item\)/);
