@@ -104,16 +104,16 @@ export const VALID_OVERLAY_GRAPHICS = new Set([
   'SQUAD_LIST',
 ]);
 export const VALID_OVERLAY_THEMES = new Set([
-  'vcl-pro',
-  'ipl-gold',
-  'glass-broadcast',
-  'esports-slate',
-  'bengal-tiger',
-  'obsidian-rose',
-  'royal-emerald',
-  'arctic-glass',
-  'copper-stadium',
-  'midnight-sapphire',
+  'prime-broadcast',
+  'midnight-pro',
+  'emerald-league',
+  'neon-pulse',
+  'glass-studio',
+  'royal-championship',
+  'scoreline-ultra',
+  'data-grid-pro',
+  'boundary-burst',
+  'retro-modern',
 ]);
 
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);

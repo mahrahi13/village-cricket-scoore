@@ -75,9 +75,16 @@ test('firestore.rules enforces Eight Pillars security invariants and RBAC non-es
   assert.match(rulesContent, /match \/broadcast_settings\/\{settingId\}[\s\S]*?isScorerForMatch\(matchId\)/);
   assert.match(rulesContent, /'OVER_COMPLETE'/);
   assert.match(rulesContent, /overlayTheme/);
-  assert.match(rulesContent, /'bengal-tiger'/);
-  assert.match(rulesContent, /'obsidian-rose'/);
-  assert.match(rulesContent, /'midnight-sapphire'/);
+  assert.match(rulesContent, /'prime-broadcast'/);
+  assert.match(rulesContent, /'midnight-pro'/);
+  assert.match(rulesContent, /'emerald-league'/);
+  assert.match(rulesContent, /'neon-pulse'/);
+  assert.match(rulesContent, /'glass-studio'/);
+  assert.match(rulesContent, /'royal-championship'/);
+  assert.match(rulesContent, /'scoreline-ultra'/);
+  assert.match(rulesContent, /'data-grid-pro'/);
+  assert.match(rulesContent, /'boundary-burst'/);
+  assert.match(rulesContent, /'retro-modern'/);
   assert.match(rulesContent, /'NO_BALL'/);
   assert.match(rulesContent, /strikerName/);
   assert.match(rulesContent, /bowlerName/);
@@ -92,9 +99,8 @@ test('firestore.rules enforces Eight Pillars security invariants and RBAC non-es
   assert.match(rulesContent, /'NEW_BATTER'/);
   assert.match(rulesContent, /'NEW_BOWLER'/);
   assert.match(rulesContent, /'INNINGS_BREAK'/);
-  // 25-template design library & A-G visibility controls validated
+  // 5 clean broadcast themes & A-G visibility controls validated
   assert.match(rulesContent, /function isValidOverlayVisibility\(v\)/);
-  assert.match(rulesContent, /'monochrome-hc'/);
   assert.match(rulesContent, /templateId/);
   assert.match(rulesContent, /overlaySize/);
   assert.match(rulesContent, /overlayPlacement/);
@@ -102,9 +108,6 @@ test('firestore.rules enforces Eight Pillars security invariants and RBAC non-es
   assert.match(rulesContent, /animationIntensity/);
   assert.match(rulesContent, /sponsorText/);
   assert.match(rulesContent, /visibilityFlags/);
-  assert.match(rulesContent, /'classic-tv-lt'/);
-  assert.match(rulesContent, /'v-social-short'/);
-  assert.match(rulesContent, /'event-result-card'/);
   // Phase 8 tournament analytics, ICC NRR summaries, No Result, and player leaderboard fields validated
   assert.match(rulesContent, /function isValidInningsSummary\(summary\)/);
   assert.match(rulesContent, /function isValidPlayerPerfItem\(item\)/);

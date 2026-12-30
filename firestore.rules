@@ -445,14 +445,8 @@ service cloud.firestore {
         data.layoutMode in ['16:9', 'LOWER_THIRD', '9:16'] &&
         data.activeOverlayGraphic in ['NONE', 'MATCH_INTRO', 'TOSS', 'OVER_COMPLETE', 'INNINGS_BREAK', 'RESULT', 'POTM', 'PLAYER_CARD', 'BOWLER_CARD', 'PARTNERSHIP', 'SQUAD_LIST'] &&
         data.showSponsorBanner is bool &&
-        (!('overlayTheme' in data) || data.overlayTheme in ['vcl-pro', 'ipl-gold', 'glass-broadcast', 'esports-slate', 'bengal-tiger', 'obsidian-rose', 'royal-emerald', 'arctic-glass', 'copper-stadium', 'midnight-sapphire', 'monochrome-hc']) &&
-        (!('templateId' in data) || data.templateId in [
-          'classic-tv-lt', 'split-team-bar', 'centered-capsule', 'angled-ribbon', 'corner-score-bug',
-          'slim-ticker', 'two-row-compact', 'corner-badge', 'floating-pill', 'minimal-strip',
-          'batter-bowler-split', 'striker-spotlight', 'recent-balls-rail', 'chase-pressure', 'partnership-panel',
-          'v-stacked-cards', 'v-score-tower', 'v-header-center-bottom', 'v-split-panels', 'v-social-short',
-          'event-boundary-card', 'event-wicket-card', 'event-over-card', 'event-break-card', 'event-result-card'
-        ]) &&
+        (!('overlayTheme' in data) || data.overlayTheme in ['prime-broadcast', 'midnight-pro', 'emerald-league', 'neon-pulse', 'glass-studio', 'royal-championship', 'scoreline-ultra', 'data-grid-pro', 'boundary-burst', 'retro-modern']) &&
+        (!('templateId' in data) || data.templateId in ['prime-broadcast', 'midnight-pro', 'emerald-league', 'neon-pulse', 'glass-studio', 'royal-championship', 'scoreline-ultra', 'data-grid-pro', 'boundary-burst', 'retro-modern']) &&
         (!('overlaySize' in data) || data.overlaySize in ['compact', 'normal', 'large']) &&
         (!('overlayPlacement' in data) || data.overlayPlacement in ['left', 'center', 'right']) &&
         (!('safeAreaPx' in data) || (data.safeAreaPx is int && data.safeAreaPx >= 0 && data.safeAreaPx <= 96)) &&

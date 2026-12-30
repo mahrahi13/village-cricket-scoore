@@ -590,7 +590,7 @@ test('Phase 9 API security: security headers, rate limiting, NoSQL/prototype inj
           layoutMode: '9:16',
           activeOverlayGraphic: 'OVER_COMPLETE',
           showSponsorBanner: false,
-          overlayTheme: 'ipl-gold',
+          overlayTheme: 'prime-broadcast',
         }),
       });
       assert.equal(okBroadcastRes.status, 200);
@@ -598,10 +598,10 @@ test('Phase 9 API security: security headers, rate limiting, NoSQL/prototype inj
         overlayTheme?: string;
         overlayPath?: string;
       };
-      assert.equal(okBroadcastBody.overlayTheme, 'ipl-gold');
-      assert.match(okBroadcastBody.overlayPath ?? '', /theme=ipl-gold/);
+      assert.equal(okBroadcastBody.overlayTheme, 'prime-broadcast');
+      assert.match(okBroadcastBody.overlayPath ?? '', /theme=prime-broadcast/);
 
-      // 7a. New premium HD theme obsidian-rose accepted
+      // 7a. New PRIME BROADCAST 2.0 theme royal-championship accepted
       const roseBroadcastRes = await fetch(`${baseUrl}/api/matches/m-101/validate-broadcast`, {
         method: 'POST',
         headers: {
@@ -613,7 +613,7 @@ test('Phase 9 API security: security headers, rate limiting, NoSQL/prototype inj
           layoutMode: '16:9',
           activeOverlayGraphic: 'NONE',
           showSponsorBanner: true,
-          overlayTheme: 'obsidian-rose',
+          overlayTheme: 'royal-championship',
         }),
       });
       assert.equal(roseBroadcastRes.status, 200);

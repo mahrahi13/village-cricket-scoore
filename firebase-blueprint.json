@@ -286,16 +286,10 @@
         "layoutMode": { "type": "string", "enum": ["16:9", "LOWER_THIRD", "9:16"] },
         "activeOverlayGraphic": { "type": "string", "enum": ["NONE", "MATCH_INTRO", "TOSS", "OVER_COMPLETE", "INNINGS_BREAK", "RESULT", "POTM", "PLAYER_CARD", "BOWLER_CARD", "PARTNERSHIP", "SQUAD_LIST"] },
         "showSponsorBanner": { "type": "boolean" },
-        "overlayTheme": { "type": "string", "enum": ["vcl-pro", "ipl-gold", "glass-broadcast", "esports-slate", "bengal-tiger", "obsidian-rose", "royal-emerald", "arctic-glass", "copper-stadium", "midnight-sapphire", "monochrome-hc"] },
+        "overlayTheme": { "type": "string", "enum": ["prime-broadcast", "midnight-pro", "emerald-league", "neon-pulse", "glass-studio", "royal-championship", "scoreline-ultra", "data-grid-pro", "boundary-burst", "retro-modern"] },
         "templateId": {
           "type": "string",
-          "enum": [
-            "classic-tv-lt", "split-team-bar", "centered-capsule", "angled-ribbon", "corner-score-bug",
-            "slim-ticker", "two-row-compact", "corner-badge", "floating-pill", "minimal-strip",
-            "batter-bowler-split", "striker-spotlight", "recent-balls-rail", "chase-pressure", "partnership-panel",
-            "v-stacked-cards", "v-score-tower", "v-header-center-bottom", "v-split-panels", "v-social-short",
-            "event-boundary-card", "event-wicket-card", "event-over-card", "event-break-card", "event-result-card"
-          ]
+          "enum": ["prime-broadcast", "midnight-pro", "emerald-league", "neon-pulse", "glass-studio", "royal-championship", "scoreline-ultra", "data-grid-pro", "boundary-burst", "retro-modern"]
         },
         "overlaySize": { "type": "string", "enum": ["compact", "normal", "large"] },
         "overlayPlacement": { "type": "string", "enum": ["left", "center", "right"] },
