@@ -2,32 +2,40 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_OVERLAY_VISIBILITY,
+  DEFAULT_TEMPLATE_ID,
   OVERLAY_TEMPLATES,
-  OVERLAY_TEMPLATE_GROUPS,
   VISIBILITY_CONTROL_GROUPS,
   getEventDurationByMode,
-  getTemplatesByGroup,
   isEventAnimationAllowed,
   resolveEffectiveVisibility,
   resolveOverlayTemplate,
 } from './overlayDesignSystem';
 
 describe('overlayDesignSystem', () => {
-  it('provides 5 distinct design groups with 5 templates each (25 real templates total)', () => {
-    assert.equal(OVERLAY_TEMPLATE_GROUPS.length, 5);
-    assert.equal(OVERLAY_TEMPLATES.length, 25);
+  it('provides 10 distinct PRIME BROADCAST 2.0 themes with prime-broadcast default', () => {
+    assert.equal(DEFAULT_TEMPLATE_ID, 'prime-broadcast');
+    assert.equal(OVERLAY_TEMPLATES.length, 10);
 
-    const uniqueIds = new Set(OVERLAY_TEMPLATES.map((t) => t.id));
-    assert.equal(uniqueIds.size, 25, 'All 25 template IDs must be unique');
+    const ids = OVERLAY_TEMPLATES.map((t) => t.id);
+    assert.deepEqual(ids, [
+      'prime-broadcast',
+      'midnight-pro',
+      'emerald-league',
+      'neon-pulse',
+      'glass-studio',
+      'royal-championship',
+      'scoreline-ultra',
+      'data-grid-pro',
+      'boundary-burst',
+      'retro-modern',
+    ]);
 
-    for (const group of OVERLAY_TEMPLATE_GROUPS) {
-      const members = getTemplatesByGroup(group.id);
-      assert.equal(members.length, 5, `Group ${group.id} must have 5 templates`);
-      for (const tpl of members) {
-        assert.ok(tpl.name.length > 0);
-        assert.ok(tpl.bengaliName.length > 0);
-        assert.ok(tpl.description.length > 10);
-      }
+    for (const tpl of OVERLAY_TEMPLATES) {
+      assert.ok(tpl.name.length > 0);
+      assert.ok(tpl.bengaliName.length > 0);
+      assert.ok(tpl.description.length > 10);
+      assert.ok(tpl.layoutTag.length > 0);
+      assert.equal(tpl.swatches.length, 3);
     }
   });
 
@@ -40,9 +48,10 @@ describe('overlayDesignSystem', () => {
     assert.ok(totalFields >= 25);
   });
 
-  it('falls back safely to default template and visibility flags', () => {
-    assert.equal(resolveOverlayTemplate('unknown-id').id, 'classic-tv-lt');
-    assert.equal(resolveOverlayTemplate('v-social-short').aspect, '9:16');
+  it('falls back safely to prime-broadcast for unknown or deleted old template IDs', () => {
+    assert.equal(resolveOverlayTemplate('unknown-id').id, 'prime-broadcast');
+    assert.equal(resolveOverlayTemplate('midnight-navy').id, 'prime-broadcast');
+    assert.equal(resolveOverlayTemplate('classic-tv-lt').id, 'prime-broadcast');
     const merged = resolveEffectiveVisibility({ showVenue: true, showLastSixBalls: false });
     assert.equal(merged.showVenue, true);
     assert.equal(merged.showLastSixBalls, false);

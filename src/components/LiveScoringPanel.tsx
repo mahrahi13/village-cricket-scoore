@@ -26,6 +26,7 @@ import {
   MatchPlayerPerformance,
   MatchResultType,
   Player,
+  PlayerRole,
   Team,
   Tournament,
 } from '../types/vcl';
@@ -52,6 +53,7 @@ import {
   LiveScoreStateDoc,
   MatchCompletionDetailsPayload,
   commitScoringEventTransaction,
+  markMatchExistsInFirestore,
   matchExistsInFirestore,
   publishDeliveryDoc,
   publishInningsDoc,
@@ -75,7 +77,16 @@ import {
   retrySingleFailedEvent,
   summarizeQueueItems,
 } from '../utils/offlineQueue';
-import { evaluatePreMatchReadiness } from '../utils/managementHelpers';
+import {
+  MIN_BOWLERS_PER_TEAM,
+  countTeamBowlers,
+  evaluatePreMatchReadiness,
+  formatPlayerRoleLabel,
+  isBowlerRole,
+  isPlayerCaptain,
+  sortBowlingSquadCaptainFirst,
+  sortSquadCaptainFirst,
+} from '../utils/managementHelpers';
 import { LanguageSwitcher, useLanguage } from '../utils/LanguageContext';
 import { BroadcastControlPanel } from './BroadcastControlPanel';
 import { TeamCrest } from './VclLogo';
@@ -95,6 +106,7 @@ interface LiveScoringPanelProps {
     resultSummary: string,
     details?: MatchCompletionDetailsPayload
   ) => void;
+  onQuickAddPlayer?: (player: Player) => void;
 }
 
 const EXTRA_LABEL_MAP: Record<Exclude<ExtraType, 'NONE' | 'DEAD_BALL'>, string> = {
@@ -194,6 +206,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   onOpenObsOverlay,
   onMatchStateUpdated,
   onMatchResultFinalized,
+  onQuickAddPlayer,
 }) => {
   const teamA = useMemo(() => teams.find((t) => t.id === match.teamAId), [teams, match.teamAId]);
   const teamB = useMemo(() => teams.find((t) => t.id === match.teamBId), [teams, match.teamBId]);
@@ -279,15 +292,30 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
     finalizedResult,
   ]);
 
+  const battingTeam = useMemo(
+    () => teams.find((tm) => tm.id === battingTeamId) ?? teamA,
+    [teams, battingTeamId, teamA]
+  );
+  const bowlingTeam = useMemo(
+    () => teams.find((tm) => tm.id === bowlingTeamId) ?? teamB,
+    [teams, bowlingTeamId, teamB]
+  );
+
   const battingSquad = useMemo(() => {
     const raw = players.filter((p) => p.teamId === battingTeamId);
-    if (battingTeamId === match.teamAId) {
-      return orderSquadBySelection(raw, match.teamAPlayingXI, match.battingOrderTeamA);
-    }
-    return orderSquadBySelection(raw, match.teamBPlayingXI, match.battingOrderTeamB);
+    const ordered =
+      battingTeamId === match.teamAId
+        ? orderSquadBySelection(raw, match.teamAPlayingXI, match.battingOrderTeamA)
+        : orderSquadBySelection(raw, match.teamBPlayingXI, match.battingOrderTeamB);
+    const hasExplicitOrder =
+      battingTeamId === match.teamAId
+        ? Boolean(match.battingOrderTeamA?.length)
+        : Boolean(match.battingOrderTeamB?.length);
+    return hasExplicitOrder ? ordered : sortSquadCaptainFirst(ordered, battingTeam?.captainName);
   }, [
     players,
     battingTeamId,
+    battingTeam?.captainName,
     match.teamAId,
     match.teamAPlayingXI,
     match.teamBPlayingXI,
@@ -297,11 +325,24 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
 
   const bowlingSquad = useMemo(() => {
     const raw = players.filter((p) => p.teamId === bowlingTeamId);
-    if (bowlingTeamId === match.teamAId) {
-      return orderSquadBySelection(raw, match.teamAPlayingXI);
-    }
-    return orderSquadBySelection(raw, match.teamBPlayingXI);
-  }, [players, bowlingTeamId, match.teamAId, match.teamAPlayingXI, match.teamBPlayingXI]);
+    const ordered =
+      bowlingTeamId === match.teamAId
+        ? orderSquadBySelection(raw, match.teamAPlayingXI)
+        : orderSquadBySelection(raw, match.teamBPlayingXI);
+    return sortBowlingSquadCaptainFirst(ordered, bowlingTeam?.captainName);
+  }, [
+    players,
+    bowlingTeamId,
+    bowlingTeam?.captainName,
+    match.teamAId,
+    match.teamAPlayingXI,
+    match.teamBPlayingXI,
+  ]);
+
+  const bowlingTeamBowlerCount = useMemo(
+    () => countTeamBowlers(bowlingSquad, bowlingTeamId),
+    [bowlingSquad, bowlingTeamId]
+  );
 
   const config: EngineMatchConfig = useMemo(() => {
     const s1 = battingSquad[0] ?? {
@@ -393,9 +434,50 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   }, [cmdKeys]);
 
   const engineState = useMemo(() => {
-    if (commands.length === 0) return createInitialEngineState(config);
-    return replayScoringHistory(config, commands);
-  }, [config, commands]);
+    const rawState =
+      commands.length === 0 ? createInitialEngineState(config) : replayScoringHistory(config, commands);
+
+    const playerNameById = new Map<string, string>();
+    for (const p of players) {
+      const trimmed = p.name?.trim();
+      if (trimmed) playerNameById.set(p.id, trimmed);
+    }
+
+    let patchedBatters: typeof rawState.batters | null = null;
+    for (const [id, b] of Object.entries(rawState.batters)) {
+      if (b.name?.trim()) continue;
+      let resolvedName = playerNameById.get(id) ?? '';
+      if (!resolvedName && id.endsWith('-unset-1') && b.runs === 0 && b.balls === 0 && battingSquad[0]?.name?.trim()) {
+        resolvedName = battingSquad[0].name.trim();
+      } else if (!resolvedName && id.endsWith('-unset-2') && b.runs === 0 && b.balls === 0 && battingSquad[1]?.name?.trim()) {
+        resolvedName = battingSquad[1].name.trim();
+      }
+      if (resolvedName) {
+        if (!patchedBatters) patchedBatters = { ...rawState.batters };
+        patchedBatters[id] = { ...b, name: resolvedName };
+      }
+    }
+
+    let patchedBowlers: typeof rawState.bowlers | null = null;
+    for (const [id, bw] of Object.entries(rawState.bowlers)) {
+      if (bw.name?.trim()) continue;
+      let resolvedName = playerNameById.get(id) ?? '';
+      if (!resolvedName && id.endsWith('-unset-1') && bw.legalBalls === 0 && bw.runsConceded === 0 && bowlingSquad[0]?.name?.trim()) {
+        resolvedName = bowlingSquad[0].name.trim();
+      }
+      if (resolvedName) {
+        if (!patchedBowlers) patchedBowlers = { ...rawState.bowlers };
+        patchedBowlers[id] = { ...bw, name: resolvedName };
+      }
+    }
+
+    if (!patchedBatters && !patchedBowlers) return rawState;
+    return {
+      ...rawState,
+      ...(patchedBatters ? { batters: patchedBatters } : {}),
+      ...(patchedBowlers ? { bowlers: patchedBowlers } : {}),
+    };
+  }, [config, commands, players, battingSquad, bowlingSquad]);
 
   const matchOutcome = useMemo(() => {
     if (inningsNumber !== 2 || !engineState.inningsCompleted) return null;
@@ -444,6 +526,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [syncBanner, setSyncBanner] = useState<string | null>(null);
   const versionRef = useRef<number>(1);
+  const lastAutoSyncedIdentityRef = useRef<string>('');
   const latestStateRef = useRef(engineState);
   latestStateRef.current = engineState;
 
@@ -468,6 +551,8 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   const [playerModal, setPlayerModal] = useState<'STRIKER' | 'NON_STRIKER' | 'BOWLER' | null>(null);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>('');
   const [customPlayerName, setCustomPlayerName] = useState<string>('');
+  const [customPlayerRole, setCustomPlayerRole] = useState<PlayerRole>('Bowler');
+  const lastPromptedOverRef = useRef<number | null>(null);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editRunsBat, setEditRunsBat] = useState(0);
@@ -508,7 +593,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
         layoutMode: '16:9',
         activeOverlayGraphic: 'NONE',
         showSponsorBanner: true,
-        overlayTheme: 'vcl-pro',
+        overlayTheme: 'prime-broadcast',
       }
     );
   });
@@ -579,7 +664,12 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   const syncNow = useCallback(
     async (
       latestState?: typeof engineState,
-      options?: { finalizedResultSummary?: string; forceCompleted?: boolean; fromReconnect?: boolean }
+      options?: {
+        finalizedResultSummary?: string;
+        forceCompleted?: boolean;
+        fromReconnect?: boolean;
+        pendingEnqueue?: Promise<unknown>;
+      }
     ) => {
       const activeState = latestState ?? latestStateRef.current;
       const version = versionRef.current + 1;
@@ -603,6 +693,23 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
         matchCompleted,
       });
 
+      const sName = activeState.batters[activeState.strikerId]?.name?.trim() ?? '';
+      const nsName = activeState.batters[activeState.nonStrikerId]?.name?.trim() ?? '';
+      const bwName = activeState.bowlers[activeState.bowlerId]?.name?.trim() ?? '';
+      if (sName || nsName || bwName) {
+        lastAutoSyncedIdentityRef.current = [
+          match.id,
+          activeState.inningsNumber,
+          activeState.runs,
+          activeState.wickets,
+          activeState.legalBalls,
+          sName,
+          nsName,
+          bwName,
+        ].join('|');
+      }
+
+      // 1. Instant 0ms local broadcast (BroadcastChannel + localStorage) for same-device OBS
       saveLocalLiveSnapshot(match.id, {
         scoreState: scoreStateDoc,
         engineState: activeState,
@@ -612,13 +719,20 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
 
       if (!effectiveOnline) {
         setSyncBanner('Offline: Scoring events saved in IndexedDB and will sync automatically when online.');
+        if (options?.pendingEnqueue) await options.pendingEnqueue.catch(() => undefined);
         await refreshQueue();
         return;
       }
 
       if (!auth.currentUser || session?.isLocalPreview) {
+        if (options?.pendingEnqueue) await options.pendingEnqueue.catch(() => undefined);
         await refreshQueue();
         return;
+      }
+
+      // Mark match known in cache once loaded from Firestore so we skip redundant getDoc checks
+      if (match.published === true) {
+        markMatchExistsInFirestore(match.id);
       }
 
       setSyncing(true);
@@ -631,50 +745,42 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
           return;
         }
 
-        const deliveryByEventId = new Map(activeState.deliveries.map((d) => [d.eventId, d]));
-        const idToken = await auth.currentUser.getIdToken();
-        const appCheckHeaders = await getAppCheckHeaders();
-
-        // Publish live scoreboard state, innings summary, and latest delivery independently
-        // so one failing write never blocks the others or stalls OBS overlay updates.
+        // 2. FAST PATH: Immediately dispatch live score_state/current onto the Firestore wire
+        // BEFORE waiting for getIdToken(), App Check, IndexedDB enqueue, innings, deliveries, or API flush!
         let livePublishErr: unknown = null;
-        try {
-          await publishLiveScoreState(
-            match.id,
-            scoreStateDoc,
-            options?.finalizedResultSummary ?? finalizedResult
-          );
-        } catch (err) {
+        const scorePublishPromise = publishLiveScoreState(
+          match.id,
+          scoreStateDoc,
+          options?.finalizedResultSummary ?? finalizedResult
+        ).catch((err) => {
           livePublishErr = err;
-        }
+        });
 
-        try {
-          const inningsDocId =
-            activeState.superOverRound > 0
-              ? `so-${activeState.superOverRound}-${activeState.inningsNumber}`
-              : String(activeState.inningsNumber);
-          await publishInningsDoc(
-            match.id,
-            {
-              inningsNumber: activeState.inningsNumber,
-              battingTeamId: activeState.battingTeamId,
-              bowlingTeamId: activeState.bowlingTeamId,
-              runs: activeState.runs,
-              wickets: activeState.wickets,
-              legalBalls: activeState.legalBalls,
-              oversDisplay: activeState.oversDisplay,
-              status: activeState.inningsCompleted ? 'COMPLETED' : 'IN_PROGRESS',
-            },
-            inningsDocId
-          );
-        } catch (err) {
+        // 3. Fire innings & latest delivery writes in parallel (never blocking score_state/current!)
+        const inningsDocId =
+          activeState.superOverRound > 0
+            ? `so-${activeState.superOverRound}-${activeState.inningsNumber}`
+            : String(activeState.inningsNumber);
+        const inningsPublishPromise = publishInningsDoc(
+          match.id,
+          {
+            inningsNumber: activeState.inningsNumber,
+            battingTeamId: activeState.battingTeamId,
+            bowlingTeamId: activeState.bowlingTeamId,
+            runs: activeState.runs,
+            wickets: activeState.wickets,
+            legalBalls: activeState.legalBalls,
+            oversDisplay: activeState.oversDisplay,
+            status: activeState.inningsCompleted ? 'COMPLETED' : 'IN_PROGRESS',
+          },
+          inningsDocId
+        ).catch((err) => {
           if (!livePublishErr) livePublishErr = err;
-        }
+        });
 
-        try {
-          const latestDelivery = activeState.deliveries[activeState.deliveries.length - 1];
-          if (latestDelivery) {
-            await publishDeliveryDoc(match.id, {
+        const latestDelivery = activeState.deliveries[activeState.deliveries.length - 1];
+        const deliveryPublishPromise = latestDelivery
+          ? publishDeliveryDoc(match.id, {
               deliveryId: latestDelivery.deliveryId,
               eventId: latestDelivery.eventId,
               inningsNumber: latestDelivery.inningsNumber,
@@ -690,11 +796,18 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
               isWicket: latestDelivery.isWicket,
               dismissalType: latestDelivery.dismissalType,
               label: latestDelivery.label,
-            });
-          }
-        } catch (err) {
-          if (!livePublishErr) livePublishErr = err;
-        }
+            }).catch((err) => {
+              if (!livePublishErr) livePublishErr = err;
+            })
+          : Promise.resolve();
+
+        // Prepare token/headers & wait for local IndexedDB enqueue in parallel with score publish
+        const [idToken, appCheckHeaders] = await Promise.all([
+          auth.currentUser.getIdToken(),
+          getAppCheckHeaders(),
+          scorePublishPromise,
+          options?.pendingEnqueue ? options.pendingEnqueue.catch(() => undefined) : Promise.resolve(),
+        ]);
 
         if (livePublishErr) {
           setSyncBanner(
@@ -704,98 +817,104 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
           );
         }
 
-        const result = await flushMatchQueueSequentially(match.id, async (queuedItem) => {
-          const matchedDelivery = deliveryByEventId.get(queuedItem.eventId);
-          const deliveryPayload = matchedDelivery
-            ? {
-                deliveryId: matchedDelivery.deliveryId,
-                eventId: matchedDelivery.eventId,
-                inningsNumber: matchedDelivery.inningsNumber,
-                overNumber: matchedDelivery.overNumber,
-                ballInOver: matchedDelivery.ballInOver,
-                strikerName: matchedDelivery.strikerName,
-                nonStrikerName: matchedDelivery.nonStrikerName,
-                bowlerName: matchedDelivery.bowlerName,
-                runsBat: matchedDelivery.runsBat,
-                extraType: matchedDelivery.extraType,
-                extraRuns: matchedDelivery.extraRuns,
-                isLegalDelivery: matchedDelivery.isLegalDelivery,
-                isWicket: matchedDelivery.isWicket,
-                ...(matchedDelivery.dismissalType
-                  ? { dismissalType: matchedDelivery.dismissalType }
-                  : {}),
-                label: matchedDelivery.label,
-              }
-            : undefined;
-          const payloadBody = deliveryPayload
-            ? { ...queuedItem.command, delivery: deliveryPayload }
-            : queuedItem.command;
+        const deliveryByEventId = new Map(activeState.deliveries.map((d) => [d.eventId, d]));
 
-          let serverRes: Response | null = null;
-          try {
-            serverRes = await fetch(`/api/matches/${encodeURIComponent(match.id)}/score-events`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${idToken}`,
-                ...appCheckHeaders,
-              },
-              body: JSON.stringify(payloadBody),
-            });
-          } catch {
-            serverRes = null;
-          }
+        const [result] = await Promise.all([
+          flushMatchQueueSequentially(match.id, async (queuedItem) => {
+            const matchedDelivery = deliveryByEventId.get(queuedItem.eventId);
+            const deliveryPayload = matchedDelivery
+              ? {
+                  deliveryId: matchedDelivery.deliveryId,
+                  eventId: matchedDelivery.eventId,
+                  inningsNumber: matchedDelivery.inningsNumber,
+                  overNumber: matchedDelivery.overNumber,
+                  ballInOver: matchedDelivery.ballInOver,
+                  strikerName: matchedDelivery.strikerName,
+                  nonStrikerName: matchedDelivery.nonStrikerName,
+                  bowlerName: matchedDelivery.bowlerName,
+                  runsBat: matchedDelivery.runsBat,
+                  extraType: matchedDelivery.extraType,
+                  extraRuns: matchedDelivery.extraRuns,
+                  isLegalDelivery: matchedDelivery.isLegalDelivery,
+                  isWicket: matchedDelivery.isWicket,
+                  ...(matchedDelivery.dismissalType
+                    ? { dismissalType: matchedDelivery.dismissalType }
+                    : {}),
+                  label: matchedDelivery.label,
+                }
+              : undefined;
+            const payloadBody = deliveryPayload
+              ? { ...queuedItem.command, delivery: deliveryPayload }
+              : queuedItem.command;
 
-          if (serverRes?.ok) {
-            const ackJson = await serverRes.json().catch(() => ({}));
-            return { ok: true, deduplicated: Boolean(ackJson.deduplicated) };
-          }
-
-          const payload = serverRes ? await serverRes.json().catch(() => ({})) : {};
-          const errMsg = String(payload.error || '');
-          const isRestFallbackEligible =
-            !serverRes ||
-            serverRes.status === 404 ||
-            serverRes.status >= 500 ||
-            payload.restError === true ||
-            errMsg.includes('start a scoring transaction') ||
-            errMsg.includes('Firestore rejected scoring event');
-
-          if (isRestFallbackEligible) {
+            let serverRes: Response | null = null;
             try {
-              const txRes = await commitScoringEventTransaction(
-                match.id,
-                queuedItem.command,
-                deliveryPayload
-              );
-              return { ok: true, deduplicated: txRes.deduplicated };
-            } catch (txErr) {
+              serverRes = await fetch(`/api/matches/${encodeURIComponent(match.id)}/score-events`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                  ...appCheckHeaders,
+                },
+                body: JSON.stringify(payloadBody),
+              });
+            } catch {
+              serverRes = null;
+            }
+
+            if (serverRes?.ok) {
+              const ackJson = await serverRes.json().catch(() => ({}));
+              return { ok: true, deduplicated: Boolean(ackJson.deduplicated) };
+            }
+
+            const payload = serverRes ? await serverRes.json().catch(() => ({})) : {};
+            const errMsg = String(payload.error || '');
+            const isRestFallbackEligible =
+              !serverRes ||
+              serverRes.status === 404 ||
+              serverRes.status >= 500 ||
+              payload.restError === true ||
+              errMsg.includes('start a scoring transaction') ||
+              errMsg.includes('Firestore rejected scoring event');
+
+            if (isRestFallbackEligible) {
+              try {
+                const txRes = await commitScoringEventTransaction(
+                  match.id,
+                  queuedItem.command,
+                  deliveryPayload
+                );
+                return { ok: true, deduplicated: txRes.deduplicated };
+              } catch (txErr) {
+                return {
+                  ok: false,
+                  retryable: false,
+                  error:
+                    txErr instanceof Error
+                      ? txErr.message
+                      : errMsg || 'Firestore transaction rejected event.',
+                };
+              }
+            }
+
+            if (!serverRes) {
               return {
                 ok: false,
-                retryable: false,
-                error:
-                  txErr instanceof Error
-                    ? txErr.message
-                    : errMsg || 'Firestore transaction rejected event.',
+                retryable: true,
+                error: errMsg || 'Network error while verifying event.',
               };
             }
-          }
-
-          if (!serverRes) {
+            const isRetryable =
+              serverRes.status === 408 || serverRes.status === 429 || serverRes.status >= 500;
             return {
               ok: false,
-              retryable: true,
-              error: errMsg || 'Network error while verifying event.',
+              retryable: isRetryable,
+              error: errMsg || `HTTP ${serverRes.status} rejected event`,
             };
-          }
-          const isRetryable =
-            serverRes.status === 408 || serverRes.status === 429 || serverRes.status >= 500;
-          return {
-            ok: false,
-            retryable: isRetryable,
-            error: errMsg || `HTTP ${serverRes.status} rejected event`,
-          };
-        });
+          }),
+          inningsPublishPromise,
+          deliveryPublishPromise,
+        ]);
 
         if (result.failedCount > 0) {
           setSyncBanner(`${result.failedCount} event(s) failed verification. Review Queue tab to retry.`);
@@ -819,6 +938,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
       effectiveOnline,
       finalizedResult,
       match.id,
+      match.published,
       onMatchStateUpdated,
       refreshQueue,
       session?.isLocalPreview,
@@ -858,8 +978,52 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
     };
   }, [effectiveOnline, match.id, session?.isLocalPreview, syncNow]);
 
+  // Auto-sync real striker/non-striker/bowler names to OBS overlay & Firestore when opening a match
+  // or when squad players finish loading asynchronously (guarded against duplicate writes).
+  useEffect(() => {
+    const sName = engineState.batters[engineState.strikerId]?.name?.trim() ?? '';
+    const nsName = engineState.batters[engineState.nonStrikerId]?.name?.trim() ?? '';
+    const bwName = engineState.bowlers[engineState.bowlerId]?.name?.trim() ?? '';
+    if (!sName && !nsName && !bwName) return;
+
+    const identityKey = [
+      match.id,
+      engineState.inningsNumber,
+      engineState.runs,
+      engineState.wickets,
+      engineState.legalBalls,
+      sName,
+      nsName,
+      bwName,
+    ].join('|');
+    if (lastAutoSyncedIdentityRef.current === identityKey) return;
+    lastAutoSyncedIdentityRef.current = identityKey;
+
+    void syncNow(engineState);
+  }, [engineState, match.id, syncNow]);
+
   const dispatchCommand = async (cmd: ScoringCommand) => {
     const nextCommands = [...commands, cmd];
+    const nextState = replayScoringHistory(config, nextCommands);
+
+    // Stamp identity synchronously BEFORE setCommands so the auto-sync useEffect
+    // never fires a duplicate overlapping syncNow() call for the same ball.
+    const nextSName = nextState.batters[nextState.strikerId]?.name?.trim() ?? '';
+    const nextNsName = nextState.batters[nextState.nonStrikerId]?.name?.trim() ?? '';
+    const nextBwName = nextState.bowlers[nextState.bowlerId]?.name?.trim() ?? '';
+    if (nextSName || nextNsName || nextBwName) {
+      lastAutoSyncedIdentityRef.current = [
+        match.id,
+        nextState.inningsNumber,
+        nextState.runs,
+        nextState.wickets,
+        nextState.legalBalls,
+        nextSName,
+        nextNsName,
+        nextBwName,
+      ].join('|');
+    }
+
     setCommands(nextCommands);
     try {
       window.localStorage.setItem(storageCmdKey, JSON.stringify(nextCommands));
@@ -867,15 +1031,10 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
       // Ignore quota
     }
 
-    const nextState = replayScoringHistory(config, nextCommands);
+    // Start IndexedDB enqueue without blocking the instant BroadcastChannel / Firestore score publish!
+    const pendingEnqueue = enqueueScoringEvent(match.id, cmd).catch(() => undefined);
 
-    try {
-      await enqueueScoringEvent(match.id, cmd);
-    } catch {
-      // IndexedDB unavailable in environment
-    }
-
-    await syncNow(nextState);
+    await syncNow(nextState, { pendingEnqueue });
 
     // Auto-show Innings Break broadcast card when 1st innings ends
     if (nextState.inningsCompleted && nextState.inningsNumber === 1) {
@@ -929,6 +1088,11 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   };
 
   const handleRunTap = (runs: number) => {
+    if (engineState.needsNewBowler && !engineState.inningsCompleted && !finalizedResult) {
+      setCustomPlayerRole('Bowler');
+      setPlayerModal('BOWLER');
+      return;
+    }
     const cmd: BallEventInput = {
       eventId: generateUniqueEventId(),
       type: 'BALL',
@@ -942,6 +1106,11 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
   };
 
   const handleDeadBall = () => {
+    if (engineState.needsNewBowler && !engineState.inningsCompleted && !finalizedResult) {
+      setCustomPlayerRole('Bowler');
+      setPlayerModal('BOWLER');
+      return;
+    }
     const cmd: BallEventInput = {
       eventId: generateUniqueEventId(),
       type: 'BALL',
@@ -1016,17 +1185,13 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
     void dispatchCommand(cmd);
   };
 
-  const handleConfirmPlayerChange = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!playerModal) return;
-    const sourceSquad = playerModal === 'BOWLER' ? bowlingSquad : battingSquad;
-    const found = sourceSquad.find((p) => p.id === selectedPlayerId);
-    const finalId = found ? found.id : `custom-${Date.now()}`;
-    const finalName = found ? found.name : customPlayerName.trim();
-    if (!finalName) return;
-
+  const dispatchPlayerSelection = (
+    target: 'STRIKER' | 'NON_STRIKER' | 'BOWLER',
+    finalId: string,
+    finalName: string
+  ) => {
     const ts = new Date().toISOString();
-    if (playerModal === 'STRIKER') {
+    if (target === 'STRIKER') {
       void dispatchCommand({
         eventId: generateUniqueEventId(),
         type: 'CHANGE_STRIKER',
@@ -1034,7 +1199,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
         batterName: finalName,
         clientTimestamp: ts,
       });
-    } else if (playerModal === 'NON_STRIKER') {
+    } else if (target === 'NON_STRIKER') {
       void dispatchCommand({
         eventId: generateUniqueEventId(),
         type: 'CHANGE_NON_STRIKER',
@@ -1055,6 +1220,46 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
     setPlayerModal(null);
     setSelectedPlayerId('');
     setCustomPlayerName('');
+  };
+
+  const handleConfirmPlayerChange = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!playerModal) return;
+    const sourceSquad = playerModal === 'BOWLER' ? bowlingSquad : battingSquad;
+    const found = sourceSquad.find((p) => p.id === selectedPlayerId);
+    if (found) {
+      dispatchPlayerSelection(playerModal, found.id, found.name);
+      return;
+    }
+
+    const trimmed = customPlayerName.trim();
+    if (!trimmed) return;
+
+    const targetTeamId = playerModal === 'BOWLER' ? bowlingTeamId : battingTeamId;
+    const newId = onQuickAddPlayer ? `plr-${Date.now()}-${Math.floor(Math.random() * 1000)}` : `custom-${Date.now()}`;
+    if (onQuickAddPlayer && targetTeamId) {
+      const nextJersey =
+        Math.max(
+          0,
+          ...players.filter((p) => p.teamId === targetTeamId).map((p) => Number(p.jerseyNumber) || 0)
+        ) + 1;
+      onQuickAddPlayer({
+        id: newId,
+        name: trimmed,
+        teamId: targetTeamId,
+        jerseyNumber: nextJersey,
+        role: customPlayerRole,
+        battingStyle: 'Right-hand bat',
+        bowlingStyle: customPlayerRole === 'Bowler' || customPlayerRole === 'All-Rounder' ? 'Right-arm medium' : 'None',
+        matches: 0,
+        runs: 0,
+        wickets: 0,
+        strikeRate: 0,
+        economy: 0,
+      });
+    }
+
+    dispatchPlayerSelection(playerModal, newId, trimmed);
   };
 
   const handleOpenEditLastBall = () => {
@@ -1332,24 +1537,47 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
     [engineState.currentOverBalls]
   );
   const preMatchReadiness = useMemo(() => {
-    const teamACount =
-      match.teamAPlayingXI?.length || players.filter((p) => p.teamId === match.teamAId).length;
-    const teamBCount =
-      match.teamBPlayingXI?.length || players.filter((p) => p.teamId === match.teamBId).length;
+    const teamAPlayers = players.filter((p) => p.teamId === match.teamAId);
+    const teamBPlayers = players.filter((p) => p.teamId === match.teamBId);
+    const teamACount = match.teamAPlayingXI?.length || teamAPlayers.length;
+    const teamBCount = match.teamBPlayingXI?.length || teamBPlayers.length;
     return evaluatePreMatchReadiness(
       teamACount,
       teamBCount,
       match.tossWinnerTeamId,
       match.tossDecision,
-      2
+      2,
+      countTeamBowlers(teamAPlayers, match.teamAId),
+      countTeamBowlers(teamBPlayers, match.teamBId),
+      MIN_BOWLERS_PER_TEAM
     );
   }, [match.teamAId, match.teamAPlayingXI, match.teamBId, match.teamBPlayingXI, match.tossDecision, match.tossWinnerTeamId, players]);
   const preMatchLocked =
     match.status === 'UPCOMING' && commands.length === 0 && !preMatchReadiness.readyToGoLive;
+  const bowlerSelectionRequired = Boolean(
+    engineState.needsNewBowler && !engineState.inningsCompleted && !finalizedResult
+  );
+
+  useEffect(() => {
+    if (!bowlerSelectionRequired || preMatchLocked) {
+      if (!engineState.needsNewBowler) {
+        lastPromptedOverRef.current = null;
+      }
+      return;
+    }
+    const completedOvers = Math.floor(engineState.legalBalls / 6);
+    if (completedOvers > 0 && lastPromptedOverRef.current !== completedOvers) {
+      lastPromptedOverRef.current = completedOvers;
+      setCustomPlayerRole('Bowler');
+      setSelectedPlayerId('');
+      setCustomPlayerName('');
+      setPlayerModal('BOWLER');
+    }
+  }, [bowlerSelectionRequired, preMatchLocked, engineState.needsNewBowler, engineState.legalBalls]);
+
   const striker = engineState.batters[engineState.strikerId];
   const nonStriker = engineState.batters[engineState.nonStrikerId];
   const bowler = engineState.bowlers[engineState.bowlerId];
-  const battingTeam = teams.find((t) => t.id === battingTeamId) ?? teamA;
   const totalExtras = getTotalExtras(engineState.extras);
   const canUndo = useMemo(
     () => commands.some((c) => c.type === 'BALL' || c.type === 'END_INNINGS'),
@@ -2300,7 +2528,12 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setPlayerModal('BOWLER')}
+                    onClick={() => {
+                      setCustomPlayerRole('Bowler');
+                      setSelectedPlayerId('');
+                      setCustomPlayerName('');
+                      setPlayerModal('BOWLER');
+                    }}
                     className={`min-h-[36px] px-2.5 text-xs font-semibold cursor-pointer shrink-0 rounded-lg ${
                       engineState.needsNewBowler
                         ? 'bg-[#FF8A24] text-[#071426] hover:bg-[#FFA04D]'
@@ -2349,13 +2582,45 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                 </div>
               )}
 
+              {/* Mandatory Over-End Bowler Selection Banner */}
+              {bowlerSelectionRequired && !preMatchLocked && (
+                <div
+                  data-testid="mandatory-bowler-banner"
+                  className="p-3.5 rounded-xl bg-[#FF8A24]/15 border border-[#FF8A24]/60 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 text-xs">
+                    <p className="font-bold text-[#FF8A24]">
+                      ওভার শেষ! পরের বল করার আগে নতুন বোলার সিলেক্ট করুন
+                    </p>
+                    <p className="text-slate-200">
+                      Choose the next bowler from {bowlingTeam?.name ?? 'the bowling team'} list
+                      {bowlingTeamBowlerCount < MIN_BOWLERS_PER_TEAM
+                        ? ` · Warning: only ${bowlingTeamBowlerCount}/${MIN_BOWLERS_PER_TEAM} bowlers listed`
+                        : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomPlayerRole('Bowler');
+                      setSelectedPlayerId('');
+                      setCustomPlayerName('');
+                      setPlayerModal('BOWLER');
+                    }}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#FF8A24] text-[#071426] text-xs font-bold hover:bg-[#FFA04D] cursor-pointer shrink-0"
+                  >
+                    Pick Next Bowler
+                  </button>
+                </div>
+              )}
+
               {/* Large Touch Run Grid (0, 1, 2, 3, 4, 5, 6) */}
               <div className="grid grid-cols-4 sm:grid-cols-7 gap-2.5">
                 {[0, 1, 2, 3, 4, 5, 6].map((r) => (
                   <button
                     key={r}
                     type="button"
-                    disabled={engineState.inningsCompleted || preMatchLocked}
+                    disabled={engineState.inningsCompleted || preMatchLocked || bowlerSelectionRequired}
                     onClick={() => handleRunTap(r)}
                     className={`min-h-[58px] rounded-xl font-mono-tabular text-2xl font-bold transition-transform active:scale-[0.97] cursor-pointer disabled:opacity-40 ${
                       r === 6
@@ -2387,7 +2652,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
                     <button
                       key={ext}
                       type="button"
-                      disabled={engineState.inningsCompleted || preMatchLocked}
+                      disabled={engineState.inningsCompleted || preMatchLocked || bowlerSelectionRequired}
                       onClick={() => {
                         setExtraBonusRuns(
                           ext === 'PENALTY' ? 5 : ext === 'BYE' || ext === 'LEG_BYE' ? 1 : 0
@@ -2403,7 +2668,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
 
                 <button
                   type="button"
-                  disabled={engineState.inningsCompleted || preMatchLocked}
+                  disabled={engineState.inningsCompleted || preMatchLocked || bowlerSelectionRequired}
                   onClick={handleDeadBall}
                   className="min-h-[50px] px-3 rounded-xl bg-[#071426] border border-white/15 text-xs sm:text-sm font-semibold text-slate-300 hover:border-white/40 active:scale-[0.98] cursor-pointer disabled:opacity-40"
                 >
@@ -2412,7 +2677,7 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
 
                 <button
                   type="button"
-                  disabled={engineState.inningsCompleted || preMatchLocked}
+                  disabled={engineState.inningsCompleted || preMatchLocked || bowlerSelectionRequired}
                   onClick={() => setWicketModalOpen(true)}
                   className="col-span-2 sm:col-span-2 min-h-[52px] px-3 rounded-xl bg-red-600 hover:bg-red-500 active:scale-[0.98] text-sm font-bold text-white cursor-pointer disabled:opacity-40"
                 >
@@ -2767,76 +3032,179 @@ export const LiveScoringPanel: React.FC<LiveScoringPanelProps> = ({
         </div>
       )}
 
-      {/* Change Player Modal */}
+      {/* Change Player Modal (Interactive Captain-First List + Inline Quick-Add) */}
       {playerModal && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`Change ${playerModal}`}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80"
         >
           <form
             onSubmit={handleConfirmPlayerChange}
-            className="w-full sm:max-w-sm bg-[#10233D] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-2xl p-5 space-y-4"
+            className="w-full sm:max-w-md bg-[#0B1728] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-2xl p-5 space-y-4 max-h-[90vh] flex flex-col text-white"
           >
-            <div className="w-10 h-1 bg-white/20 rounded-full mx-auto sm:hidden" />
-            <h2 className="font-display text-2xl font-bold text-white">
-              Select{' '}
-              {playerModal === 'BOWLER'
-                ? 'Bowler'
-                : playerModal === 'STRIKER'
-                  ? 'Striker'
-                  : 'Non-Striker'}
-            </h2>
-            <div>
-              <label htmlFor="squad-player-select" className="block text-xs text-slate-300 mb-1">
-                From Team Squad
-              </label>
-              <select
-                id="squad-player-select"
-                value={selectedPlayerId}
-                onChange={(e) => setSelectedPlayerId(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#071426] border border-white/15 text-sm text-white"
-              >
-                <option value="">-- Enter Custom Name Below --</option>
-                {(playerModal === 'BOWLER' ? bowlingSquad : battingSquad).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.role})
-                  </option>
-                ))}
-              </select>
+            <div className="w-10 h-1 bg-white/25 rounded-full mx-auto sm:hidden shrink-0" />
+            <div className="flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-white leading-tight">
+                  {playerModal === 'BOWLER'
+                    ? bowlerSelectionRequired
+                      ? 'Select Next Bowler (Over Complete)'
+                      : 'Select Bowler'
+                    : playerModal === 'STRIKER'
+                      ? 'Select Striker'
+                      : 'Select Non-Striker'}
+                </h2>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  {playerModal === 'BOWLER'
+                    ? `${bowlingTeam?.name ?? 'Bowling Team'} · Captain shown first`
+                    : `${battingTeam?.name ?? 'Batting Team'} · Captain shown first`}
+                </p>
+              </div>
+              {playerModal === 'BOWLER' && (
+                <span
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 border ${
+                    bowlingTeamBowlerCount < MIN_BOWLERS_PER_TEAM
+                      ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
+                      : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                  }`}
+                >
+                  Bowlers {bowlingTeamBowlerCount}/{MIN_BOWLERS_PER_TEAM}
+                </span>
+              )}
             </div>
 
-            {!selectedPlayerId && (
-              <div>
-                <label htmlFor="custom-player-name" className="block text-xs text-slate-300 mb-1">
-                  Custom Player Name
-                </label>
+            {playerModal === 'BOWLER' && bowlingTeamBowlerCount < MIN_BOWLERS_PER_TEAM && (
+              <div className="px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-400/40 text-xs text-amber-200 shrink-0">
+                Each team should have at least {MIN_BOWLERS_PER_TEAM} bowlers (Bowler or All-Rounder). You can add one below right now.
+              </div>
+            )}
+
+            {/* Interactive High-Contrast Squad List */}
+            <div className="flex-1 overflow-y-auto min-h-[120px] max-h-[42vh] pr-1 space-y-2">
+              {(playerModal === 'BOWLER' ? bowlingSquad : battingSquad).length === 0 ? (
+                <p className="text-xs text-slate-400 py-4 text-center bg-[#071426] rounded-xl border border-white/10">
+                  No players listed for this team yet. Add a player below.
+                </p>
+              ) : (
+                (playerModal === 'BOWLER' ? bowlingSquad : battingSquad).map((p) => {
+                  const targetTeam = playerModal === 'BOWLER' ? bowlingTeam : battingTeam;
+                  const isCap = isPlayerCaptain(p, targetTeam?.captainName);
+                  const bStats = engineState.bowlers[p.id];
+                  const batStats = engineState.batters[p.id];
+                  const isCurrentActive =
+                    (playerModal === 'BOWLER' && p.id === engineState.bowlerId) ||
+                    (playerModal === 'STRIKER' && p.id === engineState.strikerId) ||
+                    (playerModal === 'NON_STRIKER' && p.id === engineState.nonStrikerId);
+                  const isLastOverBowler =
+                    playerModal === 'BOWLER' &&
+                    Boolean(engineState.lastCompletedOverBowler) &&
+                    p.name.trim().toLowerCase() ===
+                      engineState.lastCompletedOverBowler!.trim().toLowerCase();
+                  const bowlerHighlight = playerModal === 'BOWLER' && isBowlerRole(p.role);
+                  const oversStr = bStats
+                    ? `${Math.floor(bStats.legalBalls / 6)}.${bStats.legalBalls % 6}-${bStats.maidens}-${bStats.runsConceded}-${bStats.wickets}`
+                    : '0.0-0-0-0';
+
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => dispatchPlayerSelection(playerModal, p.id, p.name)}
+                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                        isCurrentActive
+                          ? 'bg-[#00D9FF]/15 border-[#00D9FF] text-white'
+                          : isLastOverBowler && bowlerSelectionRequired
+                            ? 'bg-[#071426] border-amber-400/35 text-slate-200 hover:border-amber-400'
+                            : 'bg-[#071426] border-white/15 text-white hover:bg-[#10233D] hover:border-[#00D9FF]/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-sm text-white truncate">
+                            {p.name}
+                          </span>
+                          {isCap && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#071426] text-[10px] font-black leading-none">
+                              C
+                            </span>
+                          )}
+                          {isCurrentActive && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#00D9FF]/20 text-[#00D9FF] text-[10px] font-bold leading-none">
+                              Active
+                            </span>
+                          )}
+                          {isLastOverBowler && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold leading-none">
+                              Last over
+                            </span>
+                          )}
+                        </div>
+                        <p
+                          className={`text-[11px] mt-0.5 ${
+                            bowlerHighlight ? 'text-emerald-300 font-medium' : 'text-slate-300'
+                          }`}
+                        >
+                          {formatPlayerRoleLabel(p.role)} · #{p.jerseyNumber}
+                        </p>
+                      </div>
+                      <span className="font-mono-tabular text-xs font-semibold text-slate-200 shrink-0">
+                        {playerModal === 'BOWLER'
+                          ? oversStr
+                          : `${batStats?.runs ?? 0} (${batStats?.balls ?? 0})`}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Inline Quick-Add New Player (Saves to Team Squad if Admin) */}
+            <div className="pt-3 border-t border-white/15 space-y-2.5 shrink-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                Or Add New {playerModal === 'BOWLER' ? 'Bowler' : 'Player'} Directly
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   id="custom-player-name"
                   type="text"
                   value={customPlayerName}
-                  onChange={(e) => setCustomPlayerName(e.target.value)}
-                  placeholder="Player full name"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#071426] border border-white/15 text-sm text-white"
+                  onChange={(e) => {
+                    setCustomPlayerName(e.target.value);
+                    if (e.target.value) setSelectedPlayerId('');
+                  }}
+                  placeholder={playerModal === 'BOWLER' ? 'New bowler name' : 'New player name'}
+                  className="sm:col-span-2 w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#071426] border border-white/20 text-sm text-white placeholder:text-slate-400"
                 />
+                <select
+                  aria-label="New player role"
+                  value={customPlayerRole}
+                  onChange={(e) => setCustomPlayerRole(e.target.value as PlayerRole)}
+                  className="w-full min-h-[42px] px-2.5 py-2 rounded-xl bg-[#071426] border border-white/20 text-xs font-semibold text-white"
+                >
+                  <option value="Bowler">Bowler</option>
+                  <option value="All-Rounder">All-Rounder</option>
+                  <option value="Batter">Batter</option>
+                  <option value="Wicketkeeper">Wicket-Keeper</option>
+                </select>
               </div>
-            )}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPlayerModal(null)}
-                className="min-h-[44px] px-4 py-2 text-xs font-medium rounded-xl border border-white/15 text-slate-300 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl bg-[#00D9FF] text-[#071426] cursor-pointer"
-              >
-                Assign Player
-              </button>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPlayerModal(null)}
+                  className="min-h-[42px] px-4 py-2 text-xs font-medium rounded-xl border border-white/20 text-slate-200 hover:bg-white/10 cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={!customPlayerName.trim() && !selectedPlayerId}
+                  className="min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl bg-[#00D9FF] text-[#071426] hover:bg-[#33E1FF] disabled:opacity-40 cursor-pointer"
+                >
+                  Add &amp; Assign
+                </button>
+              </div>
             </div>
           </form>
         </div>

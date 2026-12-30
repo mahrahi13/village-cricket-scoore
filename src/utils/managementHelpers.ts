@@ -1,4 +1,53 @@
-import { Match, Team, TossDecision } from '../types/vcl';
+import { Match, Player, PlayerRole, Team, TossDecision } from '../types/vcl';
+
+export const MIN_BOWLERS_PER_TEAM = 3;
+
+export function isBowlerRole(role?: PlayerRole): boolean {
+  return role === 'Bowler' || role === 'All-Rounder';
+}
+
+export function formatPlayerRoleLabel(role: PlayerRole): string {
+  return role === 'Wicketkeeper' ? 'Wicket-Keeper' : role;
+}
+
+export function isPlayerCaptain(player: Pick<Player, 'name'>, captainName?: string): boolean {
+  const cap = captainName?.trim().toLowerCase() ?? '';
+  if (!cap) return false;
+  return player.name.trim().toLowerCase() === cap;
+}
+
+export function countTeamBowlers(players: Player[], teamId: string): number {
+  return players.filter((p) => p.teamId === teamId && isBowlerRole(p.role)).length;
+}
+
+export function sortSquadCaptainFirst(squad: Player[], captainName?: string): Player[] {
+  const cap = captainName?.trim().toLowerCase() ?? '';
+  if (!cap) return squad.slice();
+  return squad.slice().sort((a, b) => {
+    const aCap = a.name.trim().toLowerCase() === cap ? 0 : 1;
+    const bCap = b.name.trim().toLowerCase() === cap ? 0 : 1;
+    return aCap - bCap;
+  });
+}
+
+function getBowlingSortWeight(role: PlayerRole): number {
+  if (role === 'Bowler') return 0;
+  if (role === 'All-Rounder') return 1;
+  if (role === 'Batter') return 2;
+  return 3;
+}
+
+export function sortBowlingSquadCaptainFirst(squad: Player[], captainName?: string): Player[] {
+  const cap = captainName?.trim().toLowerCase() ?? '';
+  return squad.slice().sort((a, b) => {
+    const aCap = cap && a.name.trim().toLowerCase() === cap ? 0 : 1;
+    const bCap = cap && b.name.trim().toLowerCase() === cap ? 0 : 1;
+    if (aCap !== bCap) return aCap - bCap;
+    const roleDiff = getBowlingSortWeight(a.role) - getBowlingSortWeight(b.role);
+    if (roleDiff !== 0) return roleDiff;
+    return a.name.localeCompare(b.name);
+  });
+}
 
 export function upsertEntityById<T extends { id: string }>(items: T[], item: T): T[] {
   const index = items.findIndex((existing) => existing.id === item.id);
@@ -87,6 +136,9 @@ export function getFormatDefaultOvers(format: Match['format']): number | null {
 export interface PreMatchReadiness {
   teamACount: number;
   teamBCount: number;
+  teamABowlers?: number;
+  teamBBowlers?: number;
+  bowlersReady?: boolean;
   squadsReady: boolean;
   tossReady: boolean;
   readyToGoLive: boolean;
@@ -98,7 +150,10 @@ export function evaluatePreMatchReadiness(
   teamBCount: number,
   tossWinnerTeamId?: string,
   tossDecision?: TossDecision,
-  minPlayersPerTeam = 2
+  minPlayersPerTeam = 2,
+  teamABowlers?: number,
+  teamBBowlers?: number,
+  minBowlersPerTeam = MIN_BOWLERS_PER_TEAM
 ): PreMatchReadiness {
   const squadsReady = teamACount >= minPlayersPerTeam && teamBCount >= minPlayersPerTeam;
   const tossReady = Boolean(tossWinnerTeamId && tossDecision);
@@ -109,12 +164,28 @@ export function evaluatePreMatchReadiness(
   if (teamBCount < minPlayersPerTeam) {
     missingReasons.push(`Team B needs at least ${minPlayersPerTeam} players (${teamBCount} added)`);
   }
+  let bowlersReady = true;
+  if (teamABowlers !== undefined && teamABowlers < minBowlersPerTeam) {
+    bowlersReady = false;
+    missingReasons.push(
+      `Team A needs at least ${minBowlersPerTeam} bowlers (${teamABowlers}/${minBowlersPerTeam})`
+    );
+  }
+  if (teamBBowlers !== undefined && teamBBowlers < minBowlersPerTeam) {
+    bowlersReady = false;
+    missingReasons.push(
+      `Team B needs at least ${minBowlersPerTeam} bowlers (${teamBBowlers}/${minBowlersPerTeam})`
+    );
+  }
   if (!tossReady) {
     missingReasons.push('Toss winner & decision required');
   }
   return {
     teamACount,
     teamBCount,
+    teamABowlers,
+    teamBBowlers,
+    bowlersReady,
     squadsReady,
     tossReady,
     readyToGoLive: squadsReady && tossReady,

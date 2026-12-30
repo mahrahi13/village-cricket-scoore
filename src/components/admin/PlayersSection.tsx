@@ -3,6 +3,8 @@ import { Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Player, PlayerRole, Team } from '../../types/vcl';
 import { filterPlayers } from '../../utils/filters';
 
+import { formatPlayerRoleLabel, isPlayerCaptain } from '../../utils/managementHelpers';
+
 interface PlayersSectionProps {
   players: Player[];
   teams: Team[];
@@ -35,10 +37,14 @@ export const PlayersSection: React.FC<PlayersSectionProps> = ({
   const [teamId, setTeamId] = useState<string>('ALL');
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
-  const filtered = useMemo(
-    () => filterPlayers(players, teams, query, role, teamId),
-    [players, teams, query, role, teamId]
-  );
+  const filtered = useMemo(() => {
+    const base = filterPlayers(players, teams, query, role, teamId);
+    return base.slice().sort((a, b) => {
+      const aCap = isPlayerCaptain(a, teamMap.get(a.teamId)?.captainName) ? 0 : 1;
+      const bCap = isPlayerCaptain(b, teamMap.get(b.teamId)?.captainName) ? 0 : 1;
+      return aCap - bCap;
+    });
+  }, [players, teams, query, role, teamId, teamMap]);
 
   return (
     <div className="space-y-5">
@@ -68,7 +74,7 @@ export const PlayersSection: React.FC<PlayersSectionProps> = ({
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                {r === 'ALL' ? 'All Roles' : r}
+                {r === 'ALL' ? 'All Roles' : formatPlayerRoleLabel(r)}
               </button>
             ))}
           </div>
@@ -144,9 +150,16 @@ export const PlayersSection: React.FC<PlayersSectionProps> = ({
                         </div>
                       )}
                       <div className="min-w-0">
-                        <p className="font-semibold text-white truncate">{p.name}</p>
+                        <p className="font-semibold text-white truncate flex items-center gap-1.5">
+                          <span className="truncate">{p.name}</span>
+                          {isPlayerCaptain(p, team?.captainName) && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#F5C451] text-[#071426] text-[9px] font-extrabold uppercase shrink-0">
+                              C
+                            </span>
+                          )}
+                        </p>
                         <p className="text-xs text-slate-400 truncate">
-                          {team?.name ?? 'Unassigned'} · {p.role}
+                          {team?.name ?? 'Unassigned'} · {formatPlayerRoleLabel(p.role)}
                         </p>
                       </div>
                     </div>
@@ -252,7 +265,14 @@ export const PlayersSection: React.FC<PlayersSectionProps> = ({
                             </div>
                           )}
                           <div>
-                            <p className="font-semibold text-white">{p.name}</p>
+                            <p className="font-semibold text-white flex items-center gap-1.5">
+                              <span>{p.name}</span>
+                              {isPlayerCaptain(p, team?.captainName) && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#F5C451] text-[#071426] text-[9px] font-extrabold uppercase shrink-0">
+                                  Captain
+                                </span>
+                              )}
+                            </p>
                             <p className="text-xs font-mono-tabular text-slate-400">
                               #{p.jerseyNumber}
                             </p>
@@ -263,7 +283,7 @@ export const PlayersSection: React.FC<PlayersSectionProps> = ({
                         {team?.name ?? 'Unassigned'}
                       </td>
                       <td className="py-3.5 px-4 text-xs text-slate-300">
-                        <p className="font-medium text-white">{p.role}</p>
+                        <p className="font-medium text-white">{formatPlayerRoleLabel(p.role)}</p>
                         <p className="text-slate-400">
                           {p.battingStyle} · {p.bowlingStyle}
                         </p>

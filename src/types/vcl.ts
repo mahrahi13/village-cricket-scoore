@@ -203,6 +203,7 @@ export interface Match {
   innings2Summary?: MatchInningsSummary;
   playerPerformances?: MatchPlayerPerformance[];
   statsApplied?: boolean;
+  published?: boolean;
 }
 
 export interface ActivityLogItem {

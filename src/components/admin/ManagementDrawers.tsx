@@ -17,6 +17,13 @@ import {
   getTournamentCompletionRate,
   getTournamentFixtures,
 } from '../../utils/selectors';
+import {
+  MIN_BOWLERS_PER_TEAM,
+  formatPlayerRoleLabel,
+  isBowlerRole,
+  isPlayerCaptain,
+  sortSquadCaptainFirst,
+} from '../../utils/managementHelpers';
 import { computeTournamentAnalyticsStandings } from '../../utils/tournamentAnalytics';
 import { TeamCrest } from '../VclLogo';
 
@@ -366,6 +373,7 @@ interface TeamSquadModalProps {
   isAdmin: boolean;
   onClose: () => void;
   onEditTeam: (team: Team) => void;
+  onSetCaptain?: (team: Team, captainName: string) => void;
   onAddPlayerToTeam: (teamId: string) => void;
   onEditPlayer: (player: Player) => void;
   onReassignPlayerTeam: (player: Player, targetTeamId: string) => void;
@@ -380,6 +388,7 @@ export const TeamSquadModal: React.FC<TeamSquadModalProps> = ({
   isAdmin,
   onClose,
   onEditTeam,
+  onSetCaptain,
   onAddPlayerToTeam,
   onEditPlayer,
   onReassignPlayerTeam,
@@ -390,6 +399,10 @@ export const TeamSquadModal: React.FC<TeamSquadModalProps> = ({
   const effectiveTransferId = otherPlayers.some((p) => p.id === transferPlayerId)
     ? transferPlayerId
     : (otherPlayers[0]?.id ?? '');
+
+  const orderedPlayers = sortSquadCaptainFirst(players, team.captainName);
+  const bowlerCount = players.filter((p) => isBowlerRole(p.role)).length;
+  const needsBowlers = bowlerCount < MIN_BOWLERS_PER_TEAM;
 
   return (
     <div
@@ -413,7 +426,7 @@ export const TeamSquadModal: React.FC<TeamSquadModalProps> = ({
                 {team.name} · Squad ({players.length})
               </h2>
               <p className="text-xs text-slate-300 truncate">
-                Captain: {team.captainName}
+                <span className="text-[#F5C451] font-semibold">Captain: {team.captainName}</span>
                 {team.managerName ? ` · Manager: ${team.managerName}` : ''}
                 {tournament ? ` · ${tournament.name}` : ''}
               </p>
@@ -444,7 +457,23 @@ export const TeamSquadModal: React.FC<TeamSquadModalProps> = ({
           </div>
         </div>
 
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div className="p-6 overflow-y-auto space-y-4">
+          <div
+            className={`px-4 py-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+              needsBowlers
+                ? 'bg-[#FF8A24]/10 border-[#FF8A24]/45 text-[#FFD1A1]'
+                : 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
+            }`}
+          >
+            <span className="font-semibold">
+              Bowlers & All-Rounders: {bowlerCount} / {MIN_BOWLERS_PER_TEAM}{' '}
+              {needsBowlers
+                ? `(Add at least ${MIN_BOWLERS_PER_TEAM - bowlerCount} more)`
+                : '(Ready)'}
+            </span>
+            <span className="text-[11px] opacity-85">Captain is always listed first</span>
+          </div>
+
           {isAdmin && (
             <div className="p-4 rounded-xl bg-[#071426] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -459,7 +488,7 @@ export const TeamSquadModal: React.FC<TeamSquadModalProps> = ({
                   ) : (
                     otherPlayers.map((p) => (
                       <option key={p.id} value={p.id}>
-                        #{p.jerseyNumber} {p.name} ({p.role})
+                        #{p.jerseyNumber} {p.name} ({formatPlayerRoleLabel(p.role)})
                       </option>
                     ))
                   )}
@@ -494,81 +523,103 @@ export const TeamSquadModal: React.FC<TeamSquadModalProps> = ({
             </div>
           )}
 
-          {players.length === 0 ? (
+          {orderedPlayers.length === 0 ? (
             <div className="p-8 rounded-xl bg-[#071426] border border-white/10 text-center space-y-2">
               <Shield className="w-7 h-7 text-slate-500 mx-auto" />
               <p className="text-sm font-semibold text-white">No players in this squad yet.</p>
               <p className="text-xs text-slate-400">
-                Register new players or transfer existing players into {team.shortCode}.
+                Register new players (minimum {MIN_BOWLERS_PER_TEAM} bowlers) or transfer existing players into {team.shortCode}.
               </p>
             </div>
           ) : (
             <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#071426]">
-              {players.map((p) => (
-                <div
-                  key={p.id}
-                  className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {isSafeMediaUrl(p.photoUrl) ? (
-                      <img
-                        src={p.photoUrl}
-                        alt={p.name}
-                        referrerPolicy="no-referrer"
-                        className="w-10 h-10 rounded-lg object-cover border border-white/15 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded-lg bg-[#10233D] border border-white/15 flex items-center justify-center font-mono-tabular text-xs font-bold text-[#00D9FF] shrink-0">
-                        #{p.jerseyNumber}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="font-semibold text-white truncate">
-                        {p.name}{' '}
-                        <span className="font-mono-tabular text-xs text-slate-400">
+              {orderedPlayers.map((p) => {
+                const isCap = isPlayerCaptain(p, team.captainName);
+                return (
+                  <div
+                    key={p.id}
+                    className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      isCap ? 'bg-[#F5C451]/8' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {isSafeMediaUrl(p.photoUrl) ? (
+                        <img
+                          src={p.photoUrl}
+                          alt={p.name}
+                          referrerPolicy="no-referrer"
+                          className="w-10 h-10 rounded-lg object-cover border border-white/15 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-[#10233D] border border-white/15 flex items-center justify-center font-mono-tabular text-xs font-bold text-[#00D9FF] shrink-0">
                           #{p.jerseyNumber}
-                        </span>
-                      </p>
-                      <p className="text-xs text-slate-400 truncate">
-                        {p.role} · {p.battingStyle} · {p.bowlingStyle}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between sm:justify-end gap-4">
-                    <div className="text-xs font-mono-tabular text-slate-300">
-                      <span>{p.matches}M</span>
-                      <span className="mx-1.5 text-slate-500">·</span>
-                      <span className="text-white font-semibold">{p.runs}R</span>
-                      <span className="mx-1.5 text-slate-500">·</span>
-                      <span className="text-[#00D9FF]">{p.wickets}W</span>
-                    </div>
-                    {isAdmin && (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClose();
-                            onEditPlayer(p);
-                          }}
-                          aria-label={`Edit ${p.name}`}
-                          className="p-1.5 rounded-lg border border-white/15 text-slate-200 hover:bg-white/10 cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeletePlayer(p)}
-                          aria-label={`Delete ${p.name}`}
-                          className="p-1.5 rounded-lg border border-white/15 text-[#FF8A24] hover:bg-[#FF8A24]/10 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-semibold text-white truncate flex items-center gap-2">
+                          <span>{p.name}</span>
+                          {isCap && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#F5C451] text-[#071426] text-[10px] font-extrabold uppercase tracking-wide shrink-0">
+                              Captain
+                            </span>
+                          )}
+                          <span className="font-mono-tabular text-xs text-slate-400 shrink-0">
+                            #{p.jerseyNumber}
+                          </span>
+                        </p>
+                        <p className="text-xs text-slate-400 truncate">
+                          <span className={isBowlerRole(p.role) ? 'text-[#00D9FF] font-medium' : ''}>
+                            {formatPlayerRoleLabel(p.role)}
+                          </span>{' '}
+                          · {p.battingStyle} · {p.bowlingStyle}
+                        </p>
                       </div>
-                    )}
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-3">
+                      <div className="text-xs font-mono-tabular text-slate-300">
+                        <span>{p.matches}M</span>
+                        <span className="mx-1.5 text-slate-500">·</span>
+                        <span className="text-white font-semibold">{p.runs}R</span>
+                        <span className="mx-1.5 text-slate-500">·</span>
+                        <span className="text-[#00D9FF]">{p.wickets}W</span>
+                      </div>
+                      {isAdmin && (
+                        <div className="flex items-center gap-1.5">
+                          {onSetCaptain && !isCap && (
+                            <button
+                              type="button"
+                              onClick={() => onSetCaptain(team, p.name)}
+                              className="px-2 py-1 rounded-lg border border-[#F5C451]/45 text-[11px] font-semibold text-[#F5C451] hover:bg-[#F5C451]/15 cursor-pointer whitespace-nowrap"
+                            >
+                              Make C
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onEditPlayer(p);
+                            }}
+                            aria-label={`Edit ${p.name}`}
+                            className="p-1.5 rounded-lg border border-white/15 text-slate-200 hover:bg-white/10 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeletePlayer(p)}
+                            aria-label={`Delete ${p.name}`}
+                            className="p-1.5 rounded-lg border border-white/15 text-[#FF8A24] hover:bg-[#FF8A24]/10 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

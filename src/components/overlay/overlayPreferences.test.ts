@@ -8,7 +8,7 @@ import {
 
 describe('overlayPreferences', () => {
   it('defaults to medium intensity, sound off, and all optional fields visible', () => {
-    const opts = parseOverlayClientOptions('?layout=16:9&theme=vcl-pro');
+    const opts = parseOverlayClientOptions('?layout=16:9&theme=midnight-navy');
     assert.deepEqual(opts, {
       intensity: 'medium',
       soundEnabled: false,
@@ -20,7 +20,7 @@ describe('overlayPreferences', () => {
 
   it('parses low intensity, opt-in sound, and hidden optional fields safely', () => {
     const opts = parseOverlayClientOptions(
-      '?layout=lower-third&theme=ipl-gold&intensity=low&sound=1&hideRate=1&hideRecent=1&hideSponsor=1'
+      '?layout=lower-third&theme=championship-gold&intensity=low&sound=1&hideRate=1&hideRecent=1&hideSponsor=1'
     );
     assert.deepEqual(opts, {
       intensity: 'low',
@@ -32,16 +32,16 @@ describe('overlayPreferences', () => {
   });
 
   it('builds deterministic query strings without including secrets or default noise', () => {
-    const defaultQs = buildOverlayQueryParams('16:9', 'vcl-pro', {
+    const defaultQs = buildOverlayQueryParams('16:9', 'midnight-navy', {
       intensity: 'medium',
       soundEnabled: false,
       showRunRate: true,
       showRecentBalls: true,
       showSponsorBug: true,
     });
-    assert.equal(defaultQs, 'layout=16%3A9&theme=vcl-pro');
+    assert.equal(defaultQs, 'layout=16%3A9&theme=midnight-navy');
 
-    const customQs = buildOverlayQueryParams('9:16', 'bengal-tiger', {
+    const customQs = buildOverlayQueryParams('9:16', 'emerald-pitch', {
       intensity: 'low',
       soundEnabled: true,
       showRunRate: false,
@@ -50,7 +50,7 @@ describe('overlayPreferences', () => {
     });
     assert.equal(
       customQs,
-      'layout=9%3A16&theme=bengal-tiger&intensity=low&sound=1&hideRate=1&hideRecent=1&hideSponsor=1'
+      'layout=9%3A16&theme=emerald-pitch&intensity=low&sound=1&hideRate=1&hideRecent=1&hideSponsor=1'
     );
   });
 

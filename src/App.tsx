@@ -1006,6 +1006,7 @@ export default function App() {
           onOpenObsOverlay={(id) => navigate('overlay', id)}
           onMatchStateUpdated={handleMatchStateUpdated}
           onMatchResultFinalized={handleMatchResultFinalized}
+          onQuickAddPlayer={session.role === 'ADMIN' ? (player) => handleSavePlayer(player) : undefined}
         />
       );
     }

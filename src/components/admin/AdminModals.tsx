@@ -15,11 +15,16 @@ import {
   TournamentStatus,
 } from '../../types/vcl';
 import {
+  MIN_BOWLERS_PER_TEAM,
   buildTossSummary,
   evaluatePreMatchReadiness,
   formatMatchOversFormat,
+  formatPlayerRoleLabel,
   getFormatDefaultOvers,
+  isBowlerRole,
+  isPlayerCaptain,
   movePlayerInBattingOrder,
+  sortSquadCaptainFirst,
   togglePlayerInPlayingXI,
 } from '../../utils/managementHelpers';
 import { validateImageUploadFile } from '../../utils/firestoreService';
@@ -801,8 +806,8 @@ export const TeamFormModal: React.FC<TeamFormModalProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label htmlFor="team-captain" className="block text-xs font-medium text-slate-300 mb-1">
-              Team Captain
+            <label htmlFor="team-captain" className="block text-xs font-medium text-[#F5C451] mb-1">
+              Team Captain (Shown First)
             </label>
             <input
               id="team-captain"
@@ -810,7 +815,7 @@ export const TeamFormModal: React.FC<TeamFormModalProps> = ({
               value={captainName}
               onChange={(e) => setCaptainName(e.target.value)}
               placeholder="Imrul Kayes"
-              className="w-full px-3 py-2 rounded-lg bg-[#071426] border border-white/15 text-sm text-white focus:outline-none focus:border-[#00D9FF]"
+              className="w-full px-3 py-2 rounded-lg bg-[#071426] border border-[#F5C451]/40 text-sm text-white focus:outline-none focus:border-[#F5C451]"
             />
             {errors.captainName && (
               <p className="text-xs text-[#FF8A24] mt-1">{errors.captainName}</p>
@@ -989,13 +994,33 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
   const [resultSummary, setResultSummary] = useState(initialMatch?.resultSummary ?? '');
   const [playerOfMatch, setPlayerOfMatch] = useState(initialMatch?.playerOfMatch ?? '');
 
+  const teamA = teams.find((t) => t.id === teamAId);
+  const teamB = teams.find((t) => t.id === teamBId);
+
   const teamAPlayers = useMemo(
-    () => players.filter((p) => p.teamId === teamAId),
-    [players, teamAId]
+    () =>
+      sortSquadCaptainFirst(
+        players.filter((p) => p.teamId === teamAId),
+        teamA?.captainName
+      ),
+    [players, teamAId, teamA?.captainName]
   );
   const teamBPlayers = useMemo(
-    () => players.filter((p) => p.teamId === teamBId),
-    [players, teamBId]
+    () =>
+      sortSquadCaptainFirst(
+        players.filter((p) => p.teamId === teamBId),
+        teamB?.captainName
+      ),
+    [players, teamBId, teamB?.captainName]
+  );
+
+  const teamABowlerCount = useMemo(
+    () => teamAPlayers.filter((p) => isBowlerRole(p.role)).length,
+    [teamAPlayers]
+  );
+  const teamBBowlerCount = useMemo(
+    () => teamBPlayers.filter((p) => isBowlerRole(p.role)).length,
+    [teamBPlayers]
   );
 
   const [teamAPlayingXI, setTeamAPlayingXI] = useState<string[]>(
@@ -1015,7 +1040,9 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
       teamBPlayers.slice(0, 11).map((p) => p.id)
   );
   const [quickPlayerA, setQuickPlayerA] = useState('');
+  const [quickRoleA, setQuickRoleA] = useState<PlayerRole>('Bowler');
   const [quickPlayerB, setQuickPlayerB] = useState('');
+  const [quickRoleB, setQuickRoleB] = useState<PlayerRole>('Bowler');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const readiness = useMemo(
@@ -1025,9 +1052,19 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
         Math.max(teamBPlayingXI.length, 0),
         tossWinnerTeamId || undefined,
         tossWinnerTeamId ? tossDecision : undefined,
-        2
+        2,
+        teamABowlerCount,
+        teamBBowlerCount,
+        MIN_BOWLERS_PER_TEAM
       ),
-    [teamAPlayingXI.length, teamBPlayingXI.length, tossWinnerTeamId, tossDecision]
+    [
+      teamAPlayingXI.length,
+      teamBPlayingXI.length,
+      tossWinnerTeamId,
+      tossDecision,
+      teamABowlerCount,
+      teamBBowlerCount,
+    ]
   );
 
   const handleQuickAdd = (side: 'A' | 'B') => {
@@ -1035,15 +1072,16 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
     const raw = (side === 'A' ? quickPlayerA : quickPlayerB).trim();
     if (raw.length < 2) return;
     const targetTeamId = side === 'A' ? teamAId : teamBId;
+    const chosenRole: PlayerRole = side === 'A' ? quickRoleA : quickRoleB;
     const existingList = side === 'A' ? teamAPlayers : teamBPlayers;
     const newId = `plr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const newPlayer: Player = {
       id: newId,
       name: raw.slice(0, 80),
       teamId: targetTeamId,
-      role: 'All-Rounder',
+      role: chosenRole,
       battingStyle: 'Right-hand bat',
-      bowlingStyle: 'Right-arm medium',
+      bowlingStyle: isBowlerRole(chosenRole) ? 'Right-arm medium' : 'None',
       jerseyNumber: existingList.length + 1,
       matches: 0,
       runs: 0,
@@ -1066,9 +1104,6 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
       setQuickPlayerB('');
     }
   };
-
-  const teamA = teams.find((t) => t.id === teamAId);
-  const teamB = teams.find((t) => t.id === teamBId);
 
   const handleTournamentChange = (id: string) => {
     setTournamentId(id);
@@ -1231,7 +1266,9 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
 
   const renderOrderColumn = (
     label: string,
+    teamCaptainName: string | undefined,
     teamPlayers: Player[],
+    bowlerCount: number,
     selectedXI: string[],
     battingOrder: string[],
     onToggle: (id: string) => void,
@@ -1245,7 +1282,10 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
           <div>
             <p className="text-xs font-semibold text-white">{label}</p>
             <p className="text-[11px] font-mono-tabular text-[#00D9FF]">
-              Playing XI: {selectedXI.length}/11
+              Playing XI: {selectedXI.length}/11 ·{' '}
+              <span className={bowlerCount < MIN_BOWLERS_PER_TEAM ? 'text-[#FF8A24]' : 'text-emerald-400'}>
+                Bowlers: {bowlerCount}/{MIN_BOWLERS_PER_TEAM}
+              </span>
             </p>
           </div>
           {teamPlayers.length > 0 && (
@@ -1267,6 +1307,7 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
           <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
             {teamPlayers.map((p) => {
               const checked = selectedXI.includes(p.id);
+              const isCap = isPlayerCaptain(p, teamCaptainName);
               return (
                 <button
                   key={p.id}
@@ -1278,9 +1319,16 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
                       : 'border-white/10 bg-[#10233D]/40 text-slate-300 hover:bg-white/5'
                   }`}
                 >
-                  <span className="truncate">
-                    #{p.jerseyNumber} {p.name}{' '}
-                    <span className="text-slate-400">({p.role})</span>
+                  <span className="truncate flex items-center gap-1.5">
+                    {isCap && (
+                      <span className="px-1 py-0.2 rounded bg-[#F5C451] text-[#071426] text-[9px] font-extrabold uppercase shrink-0">
+                        C
+                      </span>
+                    )}
+                    <span className="truncate">
+                      #{p.jerseyNumber} {p.name}{' '}
+                      <span className="text-slate-400">({formatPlayerRoleLabel(p.role)})</span>
+                    </span>
                   </span>
                   {checked && <Check className="w-3.5 h-3.5 text-[#00D9FF] shrink-0" />}
                 </button>
@@ -1603,7 +1651,9 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
               <div className="space-y-2">
                 {renderOrderColumn(
                   teamA?.name ?? 'Team A',
+                  teamA?.captainName,
                   teamAPlayers,
+                  teamABowlerCount,
                   teamAPlayingXI,
                   battingOrderTeamA,
                   toggleTeamAPlayer,
@@ -1615,7 +1665,7 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
                   }
                 )}
                 {onQuickAddPlayer && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <input
                       type="text"
                       value={quickPlayerA}
@@ -1626,9 +1676,20 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
                           handleQuickAdd('A');
                         }
                       }}
-                      placeholder={`Quick add ${teamA?.shortCode ?? 'Team A'} player name`}
-                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#071426] border border-white/15 text-xs text-white focus:outline-none focus:border-[#00D9FF]"
+                      placeholder={`Add ${teamA?.shortCode ?? 'Team A'} player`}
+                      className="flex-1 min-w-[120px] px-2.5 py-1.5 rounded-lg bg-[#071426] border border-white/15 text-xs text-white focus:outline-none focus:border-[#00D9FF]"
                     />
+                    <select
+                      aria-label="Quick add Team A player role"
+                      value={quickRoleA}
+                      onChange={(e) => setQuickRoleA(e.target.value as PlayerRole)}
+                      className="px-2 py-1.5 rounded-lg bg-[#071426] border border-white/15 text-[11px] text-white"
+                    >
+                      <option value="Bowler">Bowler</option>
+                      <option value="All-Rounder">All-Rounder</option>
+                      <option value="Batter">Batter</option>
+                      <option value="Wicketkeeper">Wicket-Keeper</option>
+                    </select>
                     <button
                       type="button"
                       onClick={() => handleQuickAdd('A')}
@@ -1642,7 +1703,9 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
               <div className="space-y-2">
                 {renderOrderColumn(
                   teamB?.name ?? 'Team B',
+                  teamB?.captainName,
                   teamBPlayers,
+                  teamBBowlerCount,
                   teamBPlayingXI,
                   battingOrderTeamB,
                   toggleTeamBPlayer,
@@ -1654,7 +1717,7 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
                   }
                 )}
                 {onQuickAddPlayer && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <input
                       type="text"
                       value={quickPlayerB}
@@ -1665,9 +1728,20 @@ export const MatchFormModal: React.FC<MatchFormModalProps> = ({
                           handleQuickAdd('B');
                         }
                       }}
-                      placeholder={`Quick add ${teamB?.shortCode ?? 'Team B'} player name`}
-                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#071426] border border-white/15 text-xs text-white focus:outline-none focus:border-[#00D9FF]"
+                      placeholder={`Add ${teamB?.shortCode ?? 'Team B'} player`}
+                      className="flex-1 min-w-[120px] px-2.5 py-1.5 rounded-lg bg-[#071426] border border-white/15 text-xs text-white focus:outline-none focus:border-[#00D9FF]"
                     />
+                    <select
+                      aria-label="Quick add Team B player role"
+                      value={quickRoleB}
+                      onChange={(e) => setQuickRoleB(e.target.value as PlayerRole)}
+                      className="px-2 py-1.5 rounded-lg bg-[#071426] border border-white/15 text-[11px] text-white"
+                    >
+                      <option value="Bowler">Bowler</option>
+                      <option value="All-Rounder">All-Rounder</option>
+                      <option value="Batter">Batter</option>
+                      <option value="Wicketkeeper">Wicket-Keeper</option>
+                    </select>
                     <button
                       type="button"
                       onClick={() => handleQuickAdd('B')}
@@ -1863,6 +1937,7 @@ interface PlayerFormModalProps {
   defaultTeamId?: string;
   onClose: () => void;
   onSave: (player: Player, photoFile?: File) => void;
+  onSetCaptain?: (team: Team, captainName: string) => void;
 }
 
 export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
@@ -1871,6 +1946,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
   defaultTeamId,
   onClose,
   onSave,
+  onSetCaptain,
 }) => {
   const isEdit = Boolean(initialPlayer);
   const [name, setName] = useState(initialPlayer?.name ?? '');
@@ -1878,6 +1954,10 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
     initialPlayer?.teamId ?? defaultTeamId ?? teams[0]?.id ?? ''
   );
   const [role, setRole] = useState<PlayerRole>(initialPlayer?.role ?? 'Batter');
+  const [setAsCaptain, setSetAsCaptain] = useState<boolean>(() => {
+    const tm = teams.find((t) => t.id === (initialPlayer?.teamId ?? defaultTeamId));
+    return Boolean(initialPlayer && tm && isPlayerCaptain(initialPlayer, tm.captainName));
+  });
   const [battingStyle, setBattingStyle] = useState<'Right-hand bat' | 'Left-hand bat'>(
     initialPlayer?.battingStyle ?? 'Right-hand bat'
   );
@@ -1953,6 +2033,12 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
       },
       photoFile
     );
+    if (setAsCaptain && onSetCaptain) {
+      const targetTeam = teams.find((t) => t.id === teamId);
+      if (targetTeam) {
+        onSetCaptain(targetTeam, name.trim());
+      }
+    }
     onClose();
   };
 
@@ -2009,10 +2095,25 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
               <option value="Batter">Batter</option>
               <option value="Bowler">Bowler</option>
               <option value="All-Rounder">All-Rounder</option>
-              <option value="Wicketkeeper">Wicketkeeper</option>
+              <option value="Wicketkeeper">Wicket-Keeper</option>
             </select>
           </div>
         </div>
+
+        <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-[#071426] border border-[#F5C451]/35 cursor-pointer">
+          <div>
+            <p className="text-xs font-semibold text-[#F5C451]">Set as Team Captain</p>
+            <p className="text-[11px] text-slate-400">
+              Captain name is displayed first in squad and match selection lists.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={setAsCaptain}
+            onChange={(e) => setSetAsCaptain(e.target.checked)}
+            className="w-4 h-4 accent-[#F5C451] shrink-0"
+          />
+        </label>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>

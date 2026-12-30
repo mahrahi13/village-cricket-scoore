@@ -1,43 +1,16 @@
 import type { OverlayManualAnimationType } from '../../utils/firestoreService';
 
-export type OverlayTemplateGroupId =
-  | 'landscape'
-  | 'compact'
-  | 'stats'
-  | 'vertical'
-  | 'events';
-
 export type OverlayTemplateId =
-  // Group 1 — Landscape Broadcast Scoreboards (5)
-  | 'classic-tv-lt'
-  | 'split-team-bar'
-  | 'centered-capsule'
-  | 'angled-ribbon'
-  | 'corner-score-bug'
-  // Group 2 — Compact Scorebars (5)
-  | 'slim-ticker'
-  | 'two-row-compact'
-  | 'corner-badge'
-  | 'floating-pill'
-  | 'minimal-strip'
-  // Group 3 — Stats-Focused Designs (5)
-  | 'batter-bowler-split'
-  | 'striker-spotlight'
-  | 'recent-balls-rail'
-  | 'chase-pressure'
-  | 'partnership-panel'
-  // Group 4 — Vertical 9:16 Designs (5)
-  | 'v-stacked-cards'
-  | 'v-score-tower'
-  | 'v-header-center-bottom'
-  | 'v-split-panels'
-  | 'v-social-short'
-  // Group 5 — Match Event & Transition Cards (5)
-  | 'event-boundary-card'
-  | 'event-wicket-card'
-  | 'event-over-card'
-  | 'event-break-card'
-  | 'event-result-card';
+  | 'prime-broadcast'
+  | 'midnight-pro'
+  | 'emerald-league'
+  | 'neon-pulse'
+  | 'glass-studio'
+  | 'royal-championship'
+  | 'scoreline-ultra'
+  | 'data-grid-pro'
+  | 'boundary-burst'
+  | 'retro-modern';
 
 export type OverlaySizeMode = 'compact' | 'normal' | 'large';
 export type OverlayPlacement = 'left' | 'center' | 'right';
@@ -279,336 +252,132 @@ export const VISIBILITY_CONTROL_GROUPS: VisibilityGroupMeta[] = [
   },
 ];
 
-export interface OverlayTemplateGroupMeta {
-  id: OverlayTemplateGroupId;
-  name: string;
-  bengaliName: string;
-  description: string;
-  recommendedLayout: '16:9' | 'LOWER_THIRD' | '9:16';
-  isEventGroup?: boolean;
-}
-
-export const OVERLAY_TEMPLATE_GROUPS: OverlayTemplateGroupMeta[] = [
-  {
-    id: 'landscape',
-    name: 'Landscape Broadcast',
-    bengaliName: 'ল্যান্ডস্কেপ ব্রডকাস্ট',
-    description: 'Full 1920×1080 TV scoreboards with varied team & score hierarchies.',
-    recommendedLayout: '16:9',
-  },
-  {
-    id: 'compact',
-    name: 'Compact Scorebars',
-    bengaliName: 'কমপ্যাক্ট স্কোরবার',
-    description: 'Slim tickers, corner bugs, and floating score pills that leave maximum pitch view.',
-    recommendedLayout: 'LOWER_THIRD',
-  },
-  {
-    id: 'stats',
-    name: 'Stats-Focused',
-    bengaliName: 'পরিসংখ্যান কেন্দ্রিক',
-    description: 'Highlights striker matchups, recent deliveries, chase pressure, or partnership.',
-    recommendedLayout: '16:9',
-  },
-  {
-    id: 'vertical',
-    name: 'Vertical 9:16',
-    bengaliName: 'ভার্টিকাল ৯:১৬',
-    description: 'Native 1080×1920 portrait designs for Facebook/YouTube Shorts and Reels live.',
-    recommendedLayout: '9:16',
-  },
-  {
-    id: 'events',
-    name: 'Event & Transition Cards',
-    bengaliName: 'ইভেন্ট ও ট্রানজিশন কার্ড',
-    description: 'Temporary full-width stingers that auto-hide back to your persistent scoreboard.',
-    recommendedLayout: '16:9',
-    isEventGroup: true,
-  },
-];
-
 export interface OverlayTemplateDefinition {
   id: OverlayTemplateId;
-  groupId: OverlayTemplateGroupId;
   name: string;
   bengaliName: string;
   description: string;
+  layoutTag: string;
+  swatches: [string, string, string];
   aspect: '16:9' | '9:16';
   recommendedLayout: '16:9' | 'LOWER_THIRD' | '9:16';
-  /** For Group 5 event cards, indicates which live event triggers this card */
-  matchingEvent?: 'FOUR' | 'SIX' | 'WICKET' | 'OVER_COMPLETE' | 'INNINGS_BREAK' | 'MATCH_RESULT';
-  /** Schematic code for crisp mini-preview rendering */
   previewKind: OverlayTemplateId;
 }
 
 export const OVERLAY_TEMPLATES: OverlayTemplateDefinition[] = [
-  // --- GROUP 1: LANDSCAPE BROADCAST SCOREBOARDS (5) ---
   {
-    id: 'classic-tv-lt',
-    groupId: 'landscape',
-    name: 'Classic TV Lower-Third',
-    bengaliName: 'ক্লাসিক টিভি লোয়ার-থার্ড',
-    description: 'Teams flank left and right with the hero score anchored in the center.',
+    id: 'prime-broadcast',
+    name: 'Prime Broadcast 2.0',
+    bengaliName: 'প্রাইম ব্রডকাস্ট ২.০',
+    description: 'Flagship deep navy, electric blue, and lime segmented international TV scoreboard.',
+    layoutTag: 'DEFAULT · TV DOCK',
+    swatches: ['#0B1220', '#176BEB', '#C7F36B'],
     aspect: '16:9',
     recommendedLayout: '16:9',
-    previewKind: 'classic-tv-lt',
+    previewKind: 'prime-broadcast',
   },
   {
-    id: 'split-team-bar',
-    groupId: 'landscape',
-    name: 'Split-Team Broadcast Bar',
-    bengaliName: 'স্প্লিট-টিম ব্রডকাস্ট বার',
-    description: 'Each club sits in its own framed panel with the live score prominent between them.',
+    id: 'midnight-pro',
+    name: 'Midnight Pro',
+    bengaliName: 'মিডনাইট প্রো',
+    description: 'Dark navy with angled cyan score bevel and sleek modern sports typography.',
+    layoutTag: 'ANGLED BEVEL',
+    swatches: ['#08111F', '#20C9F2', '#F1F5F9'],
     aspect: '16:9',
     recommendedLayout: '16:9',
-    previewKind: 'split-team-bar',
+    previewKind: 'midnight-pro',
   },
   {
-    id: 'centered-capsule',
-    groupId: 'landscape',
-    name: 'Centered Score Capsule',
-    bengaliName: 'সেন্টার্ড স্কোর ক্যাপসুল',
-    description: 'Compact floating center score capsule flanked symmetrically by batters and bowler.',
+    id: 'emerald-league',
+    name: 'Emerald League',
+    bengaliName: 'এমেরাল্ড লিগ',
+    description: 'Emerald green & gold double-framed tournament ribbon with diamond ball chips.',
+    layoutTag: 'FRAMED CREST',
+    swatches: ['#071A14', '#10B981', '#E6B84C'],
     aspect: '16:9',
     recommendedLayout: '16:9',
-    previewKind: 'centered-capsule',
+    previewKind: 'emerald-league',
   },
   {
-    id: 'angled-ribbon',
-    groupId: 'landscape',
-    name: 'Angled Stadium Ribbon',
-    bengaliName: 'অ্যাঙ্গেলড স্টেডিয়াম রিবন',
-    description: 'Crisp diagonal stadium cuts with high-contrast broadcast typography.',
+    id: 'neon-pulse',
+    name: 'Neon Pulse',
+    bengaliName: 'নিয়ন পালস',
+    description: 'Futuristic black, cyan, and purple sharp-edged dual-rail broadcast graphics.',
+    layoutTag: 'DUAL RAIL',
+    swatches: ['#06070B', '#00E5FF', '#A855F7'],
     aspect: '16:9',
     recommendedLayout: '16:9',
-    previewKind: 'angled-ribbon',
+    previewKind: 'neon-pulse',
   },
   {
-    id: 'corner-score-bug',
-    groupId: 'landscape',
-    name: 'Corner Score Bug',
-    bengaliName: 'কর্নার স্কোর বাগ',
-    description: 'Broadcast-network corner scoreboard keeping almost the entire ground unobstructed.',
+    id: 'glass-studio',
+    name: 'Glass Studio',
+    bengaliName: 'গ্লাস স্টুডিও',
+    description: 'Frosted translucent glass studio panels with soft depth and floating score pill.',
+    layoutTag: 'FROSTED GLASS',
+    swatches: ['#10192B', '#60A5FA', '#C7F36B'],
     aspect: '16:9',
     recommendedLayout: '16:9',
-    previewKind: 'corner-score-bug',
+    previewKind: 'glass-studio',
   },
-
-  // --- GROUP 2: COMPACT SCOREBARS (5) ---
   {
-    id: 'slim-ticker',
-    groupId: 'compact',
-    name: 'Slim Single-Line Ticker',
-    bengaliName: 'স্লিম সিঙ্গেল-লাইন টিকার',
-    description: 'Ultra-thin single-row match strip for wide ground camera angles.',
+    id: 'royal-championship',
+    name: 'Royal Championship',
+    bengaliName: 'রয়্যাল চ্যাম্পিয়নশিপ',
+    description: 'Black, metallic gold, and silver finals presentation with centered hero score.',
+    layoutTag: 'CENTER HERO',
+    swatches: ['#09090D', '#D4AF37', '#CBD5E1'],
+    aspect: '16:9',
+    recommendedLayout: '16:9',
+    previewKind: 'royal-championship',
+  },
+  {
+    id: 'scoreline-ultra',
+    name: 'Scoreline Ultra',
+    bengaliName: 'স্কোরলাইন আল্ট্রা',
+    description: 'Minimal, compact, razor-sharp lower-third ribbon keeping the match wide open.',
+    layoutTag: 'COMPACT BAR',
+    swatches: ['#0E131B', '#176BEB', '#FFFFFF'],
     aspect: '16:9',
     recommendedLayout: 'LOWER_THIRD',
-    previewKind: 'slim-ticker',
+    previewKind: 'scoreline-ultra',
   },
   {
-    id: 'two-row-compact',
-    groupId: 'compact',
-    name: 'Compact Two-Row Bar',
-    bengaliName: 'কমপ্যাক্ট দুই-সারির বার',
-    description: 'Clean top match/chase row paired with a tight score-and-players strip below.',
-    aspect: '16:9',
-    recommendedLayout: 'LOWER_THIRD',
-    previewKind: 'two-row-compact',
-  },
-  {
-    id: 'corner-badge',
-    groupId: 'compact',
-    name: 'Corner Score & Overs Badge',
-    bengaliName: 'কর্নার স্কোর ব্যাজ',
-    description: 'Tiny corner box showing club code, score, overs, and optional recent balls.',
-    aspect: '16:9',
-    recommendedLayout: 'LOWER_THIRD',
-    previewKind: 'corner-badge',
-  },
-  {
-    id: 'floating-pill',
-    groupId: 'compact',
-    name: 'Floating Pill Scorebar',
-    bengaliName: 'ফ্লোটিং পিল স্কোরবার',
-    description: 'Centered rounded broadcast capsule elevated cleanly off the bottom edge.',
-    aspect: '16:9',
-    recommendedLayout: 'LOWER_THIRD',
-    previewKind: 'floating-pill',
-  },
-  {
-    id: 'minimal-strip',
-    groupId: 'compact',
-    name: 'Minimal Team & Score Strip',
-    bengaliName: 'মিনিমাল স্কোর স্ট্রিপ',
-    description: 'Essential abbreviations, runs/wickets, and overs with zero extra clutter.',
-    aspect: '16:9',
-    recommendedLayout: 'LOWER_THIRD',
-    previewKind: 'minimal-strip',
-  },
-
-  // --- GROUP 3: STATS-FOCUSED DESIGNS (5) ---
-  {
-    id: 'batter-bowler-split',
-    groupId: 'stats',
-    name: 'Batter vs Bowler Split',
-    bengaliName: 'ব্যাটার বনাম বোলার',
-    description: 'Gives batting pair and bowler figures equal side-by-side broadcast emphasis.',
+    id: 'data-grid-pro',
+    name: 'Data Grid Pro',
+    bengaliName: 'ডাটা গ্রিড প্রো',
+    description: 'Graphite, blue, and orange analytics grid showing SR, boundaries, and economy.',
+    layoutTag: 'ANALYTICS GRID',
+    swatches: ['#141923', '#3B82F6', '#FF9F43'],
     aspect: '16:9',
     recommendedLayout: '16:9',
-    previewKind: 'batter-bowler-split',
+    previewKind: 'data-grid-pro',
   },
   {
-    id: 'striker-spotlight',
-    groupId: 'stats',
-    name: 'Striker Spotlight',
-    bengaliName: 'স্ট্রাইকার স্পটলাইট',
-    description: 'Elevates the on-strike batter with runs, balls, strike rate, and boundaries.',
+    id: 'boundary-burst',
+    name: 'Boundary Burst',
+    bengaliName: 'বাউন্ডারি বার্স্ট',
+    description: 'High-energy skewed broadcast deck with assertive orange & gold boundary plates.',
+    layoutTag: 'KINETIC SKEW',
+    swatches: ['#0A0F1E', '#FF6B2B', '#FFC857'],
     aspect: '16:9',
     recommendedLayout: '16:9',
-    previewKind: 'striker-spotlight',
+    previewKind: 'boundary-burst',
   },
   {
-    id: 'recent-balls-rail',
-    groupId: 'stats',
-    name: 'Recent-Balls Rail',
-    bengaliName: 'সাম্প্রতিক বল রেল',
-    description: 'Dedicated bold rail highlighting the last six deliveries alongside live score.',
+    id: 'retro-modern',
+    name: 'Retro Modern',
+    bengaliName: 'রেট্রো মডার্ন',
+    description: 'Modern digital LED scoreboard echoing classic cricket pavilion styling.',
+    layoutTag: 'LED PAVILION',
+    swatches: ['#11161C', '#F5B73B', '#3FB950'],
     aspect: '16:9',
     recommendedLayout: '16:9',
-    previewKind: 'recent-balls-rail',
-  },
-  {
-    id: 'chase-pressure',
-    groupId: 'stats',
-    name: 'Chase Pressure Panel',
-    bengaliName: 'চেজ প্রেশার প্যানেল',
-    description: 'Makes target, runs needed, balls remaining, and RRR unmistakable during a chase.',
-    aspect: '16:9',
-    recommendedLayout: '16:9',
-    previewKind: 'chase-pressure',
-  },
-  {
-    id: 'partnership-panel',
-    groupId: 'stats',
-    name: 'Partnership & Innings Bar',
-    bengaliName: 'পার্টনারশিপ ও ইনিংস বার',
-    description: 'Visualizes current partnership stand and innings overs progress bar.',
-    aspect: '16:9',
-    recommendedLayout: '16:9',
-    previewKind: 'partnership-panel',
-  },
-
-  // --- GROUP 4: VERTICAL 9:16 DESIGNS (5) ---
-  {
-    id: 'v-stacked-cards',
-    groupId: 'vertical',
-    name: 'Stacked Team Cards',
-    bengaliName: 'স্ট্যাকড টিম কার্ড',
-    description: 'Top/bottom team cards framing a bold central live score for portrait streams.',
-    aspect: '9:16',
-    recommendedLayout: '9:16',
-    previewKind: 'v-stacked-cards',
-  },
-  {
-    id: 'v-score-tower',
-    groupId: 'vertical',
-    name: 'Vertical Score Tower',
-    bengaliName: 'ভার্টিকাল স্কোর টাওয়ার',
-    description: 'Compact portrait tower with innings info above and batter/bowler details below.',
-    aspect: '9:16',
-    recommendedLayout: '9:16',
-    previewKind: 'v-score-tower',
-  },
-  {
-    id: 'v-header-center-bottom',
-    groupId: 'vertical',
-    name: 'Header · Hero · Details',
-    bengaliName: 'হেডার · স্কোর · ডিটেইলস',
-    description: 'Balanced 3-tier vertical graphic: match header, oversized score, bottom stats.',
-    aspect: '9:16',
-    recommendedLayout: '9:16',
-    previewKind: 'v-header-center-bottom',
-  },
-  {
-    id: 'v-split-panels',
-    groupId: 'vertical',
-    name: 'Vertical Team Split Panels',
-    bengaliName: 'ভার্টিকাল স্প্লিট প্যানেল',
-    description: 'Side-by-side club comparison blocks paired with chase/over bar underneath.',
-    aspect: '9:16',
-    recommendedLayout: '9:16',
-    previewKind: 'v-split-panels',
-  },
-  {
-    id: 'v-social-short',
-    groupId: 'vertical',
-    name: 'Social Short Layout',
-    bengaliName: 'সোশ্যাল শর্ট লেআউট',
-    description: 'Punchy Reels/Shorts ticker with oversized score and crisp ball markers.',
-    aspect: '9:16',
-    recommendedLayout: '9:16',
-    previewKind: 'v-social-short',
-  },
-
-  // --- GROUP 5: MATCH EVENT & TRANSITION CARDS (5) ---
-  {
-    id: 'event-boundary-card',
-    groupId: 'events',
-    name: 'FOUR / SIX Celebration Card',
-    bengaliName: 'চার / ছয় সেলিব্রেশন কার্ড',
-    description: 'Temporary boundary banner showing batter name, shot impact, and updated score.',
-    aspect: '16:9',
-    recommendedLayout: '16:9',
-    matchingEvent: 'SIX',
-    previewKind: 'event-boundary-card',
-  },
-  {
-    id: 'event-wicket-card',
-    groupId: 'events',
-    name: 'WICKET Event Card',
-    bengaliName: 'উইকেট ইভেন্ট কার্ড',
-    description: 'Focused red dismissal alert returning promptly to the active scoreboard.',
-    aspect: '16:9',
-    recommendedLayout: '16:9',
-    matchingEvent: 'WICKET',
-    previewKind: 'event-wicket-card',
-  },
-  {
-    id: 'event-over-card',
-    groupId: 'events',
-    name: 'End-of-Over Summary Card',
-    bengaliName: 'ওভার শেষ সামারি কার্ড',
-    description: 'Recaps the completed over runs, wickets, bowler, and ball sequence briefly.',
-    aspect: '16:9',
-    recommendedLayout: '16:9',
-    matchingEvent: 'OVER_COMPLETE',
-    previewKind: 'event-over-card',
-  },
-  {
-    id: 'event-break-card',
-    groupId: 'events',
-    name: 'Innings Break & Target Card',
-    bengaliName: 'ইনিংস বিরতি ও টার্গেট কার্ড',
-    description: 'Displays completed 1st innings total and 2nd innings target during the break.',
-    aspect: '16:9',
-    recommendedLayout: '16:9',
-    matchingEvent: 'INNINGS_BREAK',
-    previewKind: 'event-break-card',
-  },
-  {
-    id: 'event-result-card',
-    groupId: 'events',
-    name: 'Final Match Result Card',
-    bengaliName: 'চূড়ান্ত ফলাফল কার্ড',
-    description: 'Highlights winner, margin, innings scores, and Player of the Match cleanly.',
-    aspect: '16:9',
-    recommendedLayout: '16:9',
-    matchingEvent: 'MATCH_RESULT',
-    previewKind: 'event-result-card',
+    previewKind: 'retro-modern',
   },
 ];
 
-export const DEFAULT_TEMPLATE_ID: OverlayTemplateId = 'classic-tv-lt';
+export const DEFAULT_TEMPLATE_ID: OverlayTemplateId = 'prime-broadcast';
 
 const TEMPLATE_BY_ID = new Map<OverlayTemplateId, OverlayTemplateDefinition>(
   OVERLAY_TEMPLATES.map((tpl) => [tpl.id, tpl])
@@ -617,10 +386,6 @@ const TEMPLATE_BY_ID = new Map<OverlayTemplateId, OverlayTemplateDefinition>(
 export const ALL_TEMPLATE_IDS = new Set<OverlayTemplateId>(
   OVERLAY_TEMPLATES.map((tpl) => tpl.id)
 );
-
-export function getTemplatesByGroup(groupId: OverlayTemplateGroupId): OverlayTemplateDefinition[] {
-  return OVERLAY_TEMPLATES.filter((t) => t.groupId === groupId);
-}
 
 export function resolveOverlayTemplate(id?: string | null): OverlayTemplateDefinition {
   if (id && TEMPLATE_BY_ID.has(id as OverlayTemplateId)) {
@@ -674,13 +439,20 @@ export function isEventAnimationAllowed(
   }
 }
 
+/**
+ * Event duration budgets tuned for PRIME BROADCAST 2.0:
+ * FOUR: 900-1400ms subtle/quick or 1400-1650ms standard hold
+ * SIX: 1200-1800ms
+ * WICKET: 1000-1600ms
+ * Winner celebration: stays long enough for trophy + margin + POTM reveal
+ */
 export function getEventDurationByMode(
   type: OverlayManualAnimationType,
   intensity: OverlayAnimationIntensityMode
 ): number {
   if (intensity === 'off') return 0;
   const subtle = intensity === 'subtle';
-  if (type === 'MATCH_RESULT') return subtle ? 5500 : 8000;
+  if (type === 'MATCH_RESULT') return subtle ? 5500 : 8500;
   if (
     type === 'OVER_COMPLETE' ||
     type === 'NEW_BATTER' ||
@@ -689,9 +461,10 @@ export function getEventDurationByMode(
   ) {
     return subtle ? 3000 : 4800;
   }
-  if (type === 'FOUR') return subtle ? 1100 : 1600;
-  if (type === 'SIX' || type === 'WICKET') return subtle ? 1400 : 2100;
-  return subtle ? 1200 : 1800;
+  if (type === 'FOUR') return subtle ? 1050 : 1400;
+  if (type === 'SIX') return subtle ? 1350 : 1800;
+  if (type === 'WICKET') return subtle ? 1200 : 1600;
+  return subtle ? 1100 : 1500;
 }
 
 /**

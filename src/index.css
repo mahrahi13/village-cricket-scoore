@@ -17,6 +17,7 @@
     font-family: var(--font-sans);
     background-color: #071426;
     color: #ffffff;
+    color-scheme: dark;
     scroll-behavior: smooth;
   }
 
@@ -26,6 +27,11 @@
     background-color: #071426;
     color: #ffffff;
     overflow-x: hidden;
+  }
+
+  select option {
+    background-color: #071426;
+    color: #f8fafc;
   }
 }
 

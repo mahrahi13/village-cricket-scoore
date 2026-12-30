@@ -13,6 +13,7 @@ import {
   subscribeMatchDoc,
   subscribeMatchInnings,
   subscribeMatchScoreState,
+  markMatchExistsInFirestore,
 } from '../utils/firestoreService';
 import {
   fallbackScoreStateFromMatch,
@@ -90,6 +91,7 @@ interface ObsCanvasStageProps {
   containerHeight?: number;
   forceLandscape1920?: boolean;
   forcePortrait1080?: boolean;
+  previewSwapTick?: number;
 }
 
 export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
@@ -112,16 +114,17 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
   containerHeight,
   forceLandscape1920 = false,
   forcePortrait1080 = false,
+  previewSwapTick = 0,
 }) => {
   const effectiveLayout = layoutOverride ?? data.settings.layoutMode;
   const effectiveThemeId = themeOverride ?? data.settings.overlayTheme ?? DEFAULT_OVERLAY_THEME;
   const activeTheme = resolveOverlayTheme(effectiveThemeId);
 
   const rawTemplateId = templateIdOverride ?? data.settings.templateId;
-  const hasExplicitTemplate = isValidOverlayTemplateId(rawTemplateId);
-  const resolvedTpl = resolveOverlayTemplate(hasExplicitTemplate ? rawTemplateId : undefined);
-  const isEventCardTemplate = resolvedTpl.groupId === 'events';
-  const useCustomTemplateRenderer = hasExplicitTemplate && !isEventCardTemplate;
+  const resolvedTpl = resolveOverlayTemplate(
+    isValidOverlayTemplateId(rawTemplateId) ? rawTemplateId : effectiveThemeId
+  );
+  const useCustomTemplateRenderer = true;
 
   const effectiveSize: OverlaySizeMode = sizeOverride ?? data.settings.overlaySize ?? 'normal';
   const effectivePlacement: OverlayPlacement =
@@ -175,11 +178,8 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
     [data, effectiveThemeId]
   );
 
-  const isVertical =
-    useCustomTemplateRenderer
-      ? resolvedTpl.groupId === 'vertical'
-      : effectiveLayout === '9:16';
-  const isLowerThird = !useCustomTemplateRenderer && effectiveLayout === 'LOWER_THIRD';
+  const isVertical = effectiveLayout === '9:16';
+  const isLowerThird = false;
 
   const usePortraitCanvas =
     forcePortrait1080 ||
@@ -461,6 +461,9 @@ export const ObsCanvasStage: React.FC<ObsCanvasStageProps> = ({
                 sizeMode={effectiveSize}
                 placement={effectivePlacement}
                 sponsorText={effectiveSponsorText}
+                animationIntensity={effectiveIntensityMode}
+                isVertical={isVertical}
+                previewSwapTick={previewSwapTick}
               />
             ) : isVertical ? (
               <VerticalScoreboardGraphic
@@ -723,45 +726,58 @@ export const ObsOverlayPage: React.FC<ObsOverlayPageProps> = ({
     let unsubInnings: (() => void) | undefined;
     let cancelled = false;
 
+    const startListeners = () => {
+      if (cancelled) return;
+      unsubMatch = subscribeMatchDoc(match.id, (nextMatch) => {
+        if (nextMatch) setLiveMatch(nextMatch);
+      });
+      unsubInnings = subscribeMatchInnings(match.id, (rows) => {
+        setInningsDocs(rows);
+      });
+      unsubScore = subscribeMatchScoreState(match.id, (next) => {
+        if (!next) return;
+        const isInitial = !initialScoreHydratedRef.current;
+        const prevStatus = prevScoreStatusRef.current;
+        initialScoreHydratedRef.current = true;
+        prevScoreStatusRef.current = next.status;
+        setScoreState(next);
+        if (!isInitial && prevStatus !== 'COMPLETED' && next.status === 'COMPLETED') {
+          triggerAnimationIfNew(`auto-win-${match.id}-v${next.version}`, 'MATCH_RESULT', false);
+        } else {
+          triggerAnimationIfNew(next.lastAnimationEventId, next.lastAnimationType, isInitial);
+        }
+      });
+      unsubSettings = subscribeBroadcastSettings(match.id, (next) => {
+        if (!next) return;
+        const isInitial = !initialSettingsHydratedRef.current;
+        initialSettingsHydratedRef.current = true;
+        setSettings(next);
+        triggerAnimationIfNew(next.manualAnimationEventId, next.manualAnimationType, isInitial);
+      });
+    };
+
     const attachIfPublished = async () => {
+      // Fast path: when match is already marked published, subscribe immediately at 0ms
+      // instead of waiting for a separate blocking getDoc round-trip.
+      if (match.published === true) {
+        markMatchExistsInFirestore(match.id);
+        startListeners();
+        return;
+      }
       try {
         const matchSnap = await getDoc(doc(db, 'matches', match.id));
         if (cancelled || !matchSnap.exists() || matchSnap.data()?.published !== true) {
           return;
         }
-        unsubMatch = subscribeMatchDoc(match.id, (nextMatch) => {
-          if (nextMatch) setLiveMatch(nextMatch);
-        });
-        unsubInnings = subscribeMatchInnings(match.id, (rows) => {
-          setInningsDocs(rows);
-        });
-        unsubScore = subscribeMatchScoreState(match.id, (next) => {
-          if (!next) return;
-          const isInitial = !initialScoreHydratedRef.current;
-          const prevStatus = prevScoreStatusRef.current;
-          initialScoreHydratedRef.current = true;
-          prevScoreStatusRef.current = next.status;
-          setScoreState(next);
-          if (!isInitial && prevStatus !== 'COMPLETED' && next.status === 'COMPLETED') {
-            triggerAnimationIfNew(`auto-win-${match.id}-v${next.version}`, 'MATCH_RESULT', false);
-          } else {
-            triggerAnimationIfNew(next.lastAnimationEventId, next.lastAnimationType, isInitial);
-          }
-        });
-        unsubSettings = subscribeBroadcastSettings(match.id, (next) => {
-          if (!next) return;
-          const isInitial = !initialSettingsHydratedRef.current;
-          initialSettingsHydratedRef.current = true;
-          setSettings(next);
-          triggerAnimationIfNew(next.manualAnimationEventId, next.manualAnimationType, isInitial);
-        });
+        markMatchExistsInFirestore(match.id);
+        startListeners();
       } catch {
-        // Retry once after a brief delay on transient Firestore/network glitches
+        // Retry promptly on transient Firestore/network glitches
         if (!cancelled && !retryTimer) {
           retryTimer = window.setTimeout(() => {
             retryTimer = undefined;
             void attachIfPublished();
-          }, 2500);
+          }, 1000);
         }
       }
     };

@@ -57,12 +57,10 @@ export {
   DEFAULT_OVERLAY_VISIBILITY,
   DEFAULT_TEMPLATE_ID,
   OVERLAY_TEMPLATES,
-  OVERLAY_TEMPLATE_GROUPS,
   VISIBILITY_CONTROL_GROUPS,
   getEventDurationByMode,
   getOverlaySizeScale,
   getPlacementAlignClass,
-  getTemplatesByGroup,
   isEventAnimationAllowed,
   isValidOverlayTemplateId,
   resolveEffectiveVisibility,
@@ -71,8 +69,6 @@ export {
   type OverlayPlacement,
   type OverlaySizeMode,
   type OverlayTemplateDefinition,
-  type OverlayTemplateGroupId,
-  type OverlayTemplateGroupMeta,
   type OverlayTemplateId,
   type OverlayVisibilityConfig,
   type VisibilityFieldMeta,
@@ -80,4 +76,3 @@ export {
 } from './overlayDesignSystem';
 export { OverlayTemplateRenderer } from './OverlayTemplateRenderer';
 export { TemplateMiniPreview } from './TemplateMiniPreview';
-

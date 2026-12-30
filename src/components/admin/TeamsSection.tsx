@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { Player, Team, Tournament } from '../../types/vcl';
 import { filterTeams } from '../../utils/filters';
+import { MIN_BOWLERS_PER_TEAM, countTeamBowlers } from '../../utils/managementHelpers';
 import { TeamCrest } from '../VclLogo';
 
 interface TeamsSectionProps {
@@ -100,6 +101,8 @@ export const TeamsSection: React.FC<TeamsSectionProps> = ({
           {filtered.map((team) => {
             const trn = tournamentMap.get(team.tournamentId);
             const squadCount = players.filter((p) => p.teamId === team.id).length;
+            const bowlerCount = countTeamBowlers(players, team.id);
+            const needsBowlers = bowlerCount < MIN_BOWLERS_PER_TEAM;
 
             return (
               <article
@@ -118,12 +121,13 @@ export const TeamsSection: React.FC<TeamsSectionProps> = ({
                     <h3 className="font-display text-xl font-bold text-white truncate">
                       {team.name}
                     </h3>
-                    <p className="text-xs text-slate-300 truncate">
-                      {team.district} · Capt. {team.captainName}
+                    <p className="text-xs text-[#F5C451] font-medium truncate">
+                      Captain: {team.captainName}
                     </p>
-                    {team.managerName && (
-                      <p className="text-xs text-slate-400 truncate">Mgr. {team.managerName}</p>
-                    )}
+                    <p className="text-xs text-slate-300 truncate">
+                      {team.district}
+                      {team.managerName ? ` · Mgr. ${team.managerName}` : ''}
+                    </p>
                     <p className="text-xs text-slate-400 truncate mt-1">
                       {trn?.name ?? 'Unassigned Tournament'}
                     </p>
@@ -131,7 +135,7 @@ export const TeamsSection: React.FC<TeamsSectionProps> = ({
                 </div>
 
                 <div className="space-y-3 pt-3 border-t border-white/10">
-                  <div className="grid grid-cols-4 gap-2 text-center">
+                  <div className="grid grid-cols-5 gap-2 text-center">
                     <div>
                       <p className="text-[11px] text-slate-400">Played</p>
                       <p className="font-mono-tabular text-sm font-semibold text-white">
@@ -152,11 +156,26 @@ export const TeamsSection: React.FC<TeamsSectionProps> = ({
                     </div>
                     <div>
                       <p className="text-[11px] text-slate-400">Squad</p>
-                      <p className="font-mono-tabular text-sm font-semibold text-[#FF8A24]">
+                      <p className="font-mono-tabular text-sm font-semibold text-white">
                         {squadCount}
                       </p>
                     </div>
+                    <div>
+                      <p className="text-[11px] text-slate-400">Bowlers</p>
+                      <p
+                        className={`font-mono-tabular text-sm font-semibold ${
+                          needsBowlers ? 'text-[#FF8A24]' : 'text-emerald-400'
+                        }`}
+                      >
+                        {bowlerCount}/{MIN_BOWLERS_PER_TEAM}
+                      </p>
+                    </div>
                   </div>
+                  {needsBowlers && (
+                    <p className="text-[11px] font-medium text-[#FF8A24] bg-[#FF8A24]/10 border border-[#FF8A24]/30 rounded-lg px-2.5 py-1.5">
+                      Minimum {MIN_BOWLERS_PER_TEAM} Bowlers/All-Rounders required ({bowlerCount} added)
+                    </p>
+                  )}
 
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
                     <button

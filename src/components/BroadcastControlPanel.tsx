@@ -34,13 +34,12 @@ import {
   DEFAULT_OVERLAY_THEME,
   DEFAULT_OVERLAY_VISIBILITY,
   DEFAULT_TEMPLATE_ID,
-  OVERLAY_TEMPLATE_GROUPS,
-  OVERLAY_THEME_LIST,
+  OVERLAY_TEMPLATES,
   TemplateMiniPreview,
   VISIBILITY_CONTROL_GROUPS,
   buildOverlayQueryParams,
-  getTemplatesByGroup,
   isValidOverlayTemplateId,
+  normalizeOverlayThemeId,
   playOverlayCueSound,
   resolveEffectiveVisibility,
   resolveOverlayTemplate,
@@ -52,7 +51,6 @@ import {
   type OverlayRenderData,
   type OverlaySizeMode,
   type OverlayTemplateDefinition,
-  type OverlayTemplateGroupId,
   type OverlayTemplateId,
   type OverlayVisibilityConfig,
 } from './overlay';
@@ -123,7 +121,6 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
   const [draftSettings, setDraftSettings] = useState<BroadcastSettingsDoc>(liveSettings);
   const [previewAlert, setPreviewAlert] = useState<OverlayAnimationEvent | null>(null);
   const [previewAspect, setPreviewAspect] = useState<'landscape' | 'vertical'>('landscape');
-  const [activeLibraryTab, setActiveLibraryTab] = useState<OverlayTemplateGroupId>('landscape');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     identity: true,
     score: true,
@@ -140,6 +137,16 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
   const [saveFeedback, setSaveFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
+  const [previewSwapTick, setPreviewSwapTick] = useState(0);
+  const [defaultThemePref, setDefaultThemePref] = useState<OverlayTemplateId>(() => {
+    if (typeof window === 'undefined') return DEFAULT_TEMPLATE_ID;
+    try {
+      const saved = window.localStorage.getItem('vcl_default_overlay_theme');
+      return isValidOverlayTemplateId(saved) ? saved : DEFAULT_TEMPLATE_ID;
+    } catch {
+      return DEFAULT_TEMPLATE_ID;
+    }
+  });
 
   const monitorContainerRef = useRef<HTMLDivElement | null>(null);
   const [monitorSize, setMonitorSize] = useState<{ w: number; h: number }>({ w: 480, h: 270 });
@@ -288,24 +295,10 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
   };
 
   const handleSelectTemplate = (tpl: OverlayTemplateDefinition) => {
-    // Group 5 event cards trigger a temporary preview inside the monitor without replacing scoreboard template
-    if (tpl.groupId === 'events') {
-      const eventType: OverlayManualAnimationType = tpl.matchingEvent ?? 'SIX';
-      showLocalMonitorAlert(`tpl-preview-${Date.now()}`, eventType);
-      setActiveSection('designs');
-      return;
-    }
-
-    const nextLayout: BroadcastSettingsDoc['layoutMode'] = tpl.recommendedLayout;
     handlePatch({
       templateId: tpl.id,
-      layoutMode: nextLayout,
+      overlayTheme: tpl.id,
     });
-    if (tpl.aspect === '9:16') {
-      setPreviewAspect('vertical');
-    } else {
-      setPreviewAspect('landscape');
-    }
   };
 
   const handleToggleVisibilityField = (key: keyof OverlayVisibilityConfig, value: boolean) => {
@@ -332,8 +325,14 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
   const handleSaveToObs = async () => {
     setIsSaving(true);
     try {
+      const safeTheme = normalizeOverlayThemeId(draftSettings.overlayTheme) ?? DEFAULT_OVERLAY_THEME;
+      const safeTemplate = isValidOverlayTemplateId(draftSettings.templateId)
+        ? draftSettings.templateId
+        : safeTheme;
       await onPublishSettings({
         ...draftSettings,
+        overlayTheme: safeTheme,
+        templateId: safeTemplate,
         visibilityFlags: normalizeVisibilityRecord(draftSettings.visibilityFlags),
       });
       setPreviewMode(false);
@@ -348,14 +347,51 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
     }
   };
 
+  const handleSetDefaultTheme = (themeId: OverlayTemplateId) => {
+    setDefaultThemePref(themeId);
+    try {
+      window.localStorage.setItem('vcl_default_overlay_theme', themeId);
+    } catch {
+      // Ignore storage failures in restricted browser contexts
+    }
+    const tpl = resolveOverlayTemplate(themeId);
+    handleSelectTemplate(tpl);
+    flashFeedback('ok', `${tpl.name} set as default theme (ডিফল্ট থিম সেট হয়েছে).`);
+  };
+
+  const handleDemoPreview = (kind: 'NORMAL' | 'FOUR' | 'SIX' | 'WICKET' | 'SWAP' | 'WINNER') => {
+    if (kind === 'NORMAL') {
+      if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+      setPreviewAlert(null);
+      return;
+    }
+    if (kind === 'SWAP') {
+      if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+      setPreviewAlert(null);
+      setPreviewSwapTick((n) => n + 1);
+      return;
+    }
+    const map: Record<'FOUR' | 'SIX' | 'WICKET' | 'WINNER', OverlayManualAnimationType> = {
+      FOUR: 'FOUR',
+      SIX: 'SIX',
+      WICKET: 'WICKET',
+      WINNER: 'MATCH_RESULT',
+    };
+    const eventId = `demo-preview-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    showLocalMonitorAlert(eventId, map[kind]);
+  };
+
   const handleRestoreDefaults = () => {
+    const safeDefault = isValidOverlayTemplateId(defaultThemePref)
+      ? defaultThemePref
+      : DEFAULT_TEMPLATE_ID;
     setDraftSettings({
       ...draftSettings,
       layoutMode: '16:9',
       activeOverlayGraphic: 'NONE',
       showSponsorBanner: true,
-      overlayTheme: DEFAULT_OVERLAY_THEME,
-      templateId: DEFAULT_TEMPLATE_ID,
+      overlayTheme: safeDefault,
+      templateId: safeDefault,
       overlaySize: 'normal',
       overlayPlacement: 'center',
       safeAreaPx: 40,
@@ -365,7 +401,7 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
     });
     setPreviewAspect('landscape');
     setPreviewAlert(null);
-    flashFeedback('ok', 'Default preset loaded. Click Save to push to OBS.');
+    flashFeedback('ok', 'Theme configuration reset. Click Save to push to OBS.');
   };
 
   const handleTriggerAnimation = (animType: OverlayManualAnimationType) => {
@@ -424,10 +460,6 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
     }
   };
 
-  const activeGroupMeta =
-    OVERLAY_TEMPLATE_GROUPS.find((g) => g.id === activeLibraryTab) ?? OVERLAY_TEMPLATE_GROUPS[0];
-  const groupTemplates = getTemplatesByGroup(activeLibraryTab);
-
   return (
     <section
       data-testid="broadcast-control-panel"
@@ -443,7 +475,7 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
               {t('obsControls')}
             </h2>
             <p className="text-[11px] text-slate-400 truncate">
-              25 Templates · Hide/Show Controls · Transparent OBS Output
+              PRIME BROADCAST 2.0 · 10 Broadcast Themes · Transparent OBS Output
             </p>
           </div>
         </div>
@@ -579,7 +611,41 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
               containerHeight={monitorSize.h}
               forceLandscape1920={previewAspect === 'landscape'}
               forcePortrait1080={previewAspect === 'vertical'}
+              previewSwapTick={previewSwapTick}
             />
+          </div>
+        </div>
+
+        {/* Safe Local Demo Animation Preview Strip (Never modifies Firestore or real scores) */}
+        <div
+          data-testid="demo-preview-bar"
+          className="p-2.5 rounded-xl bg-[#071426] border border-white/10 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <span>Demo Animation Preview (Local Only)</span>
+            <span className="text-[#C7F36B]">Safe · No Score Change</span>
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+            {(
+              [
+                ['NORMAL', 'Normal', 'border-white/15 text-slate-200 hover:border-white/40'],
+                ['FOUR', 'Four (4)', 'border-[#20C9F2]/50 text-[#99E9FC] hover:bg-[#20C9F2]/15'],
+                ['SIX', 'Six (6)', 'border-[#FFC857]/55 text-[#FFE8B0] hover:bg-[#FFC857]/15'],
+                ['WICKET', 'Wicket', 'border-[#FF4D5D]/55 text-[#FFA8B1] hover:bg-[#FF4D5D]/15'],
+                ['SWAP', 'Swap', 'border-[#C7F36B]/55 text-[#C7F36B] hover:bg-[#C7F36B]/15'],
+                ['WINNER', 'Winner', 'border-amber-400/60 text-amber-200 hover:bg-amber-400/15'],
+              ] as const
+            ).map(([kind, label, tone]) => (
+              <button
+                key={kind}
+                type="button"
+                data-testid={`demo-preview-${kind.toLowerCase()}`}
+                onClick={() => handleDemoPreview(kind)}
+                className={`min-h-[32px] px-2 rounded-lg border bg-[#0B1220] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${tone}`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -662,145 +728,106 @@ export const BroadcastControlPanel: React.FC<BroadcastControlPanelProps> = ({
         ))}
       </div>
 
-      {/* SECTION 1: 5-GROUP × 5-TEMPLATE DESIGN LIBRARY (25 TEMPLATES) */}
+      {/* SECTION 1: PRIME BROADCAST 2.0 — 10 DISTINCT BROADCAST THEMES */}
       {activeSection === 'designs' && (
         <div className="space-y-3" data-testid="design-library-section">
-          {/* 5 Group Tabs */}
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
-            {OVERLAY_TEMPLATE_GROUPS.map((group) => {
-              const selected = activeLibraryTab === group.id;
-              return (
-                <button
-                  key={group.id}
-                  type="button"
-                  data-testid={`template-group-tab-${group.id}`}
-                  aria-pressed={selected}
-                  onClick={() => setActiveLibraryTab(group.id)}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-left shrink-0 transition-colors cursor-pointer ${
-                    selected
-                      ? 'bg-[#00D9FF] border-[#00D9FF] text-[#071426]'
-                      : 'bg-[#071426] border-white/12 text-slate-300 hover:border-white/30 hover:text-white'
-                  }`}
-                >
-                  <p className="text-[11px] font-bold leading-tight whitespace-nowrap">
-                    {group.name}
-                  </p>
-                  <p
-                    className={`text-[10px] leading-tight whitespace-nowrap ${
-                      selected ? 'text-[#071426]/80 font-medium' : 'text-slate-400'
-                    }`}
-                  >
-                    {group.bengaliName}
-                  </p>
-                </button>
-              );
-            })}
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+              <Palette className="w-3.5 h-3.5 text-[#20C9F2]" />
+              <span>Broadcast Theme Studio (10 Designs)</span>
+            </span>
+            <span className="text-[10px] text-slate-400">1920×1080 · 1600×900 · 1280×720</span>
           </div>
 
-          <p className="text-[11px] text-slate-300">{activeGroupMeta.description}</p>
-
-          {/* 5 Template Cards for Selected Group */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {groupTemplates.map((tpl) => {
-              const isActive =
-                tpl.groupId !== 'events' && displayedSettings.templateId === tpl.id;
+            {OVERLAY_TEMPLATES.map((tpl) => {
+              const isActive = activeThemeDef.id === tpl.id;
+              const isDefault = defaultThemePref === tpl.id;
               return (
-                <button
+                <div
                   key={tpl.id}
-                  type="button"
-                  data-testid={`template-card-${tpl.id}`}
+                  data-testid={`theme-card-${tpl.id}`}
                   aria-pressed={isActive}
                   onClick={() => handleSelectTemplate(tpl)}
-                  className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex flex-col gap-2 ${
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectTemplate(tpl);
+                    }
+                  }}
+                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer flex flex-col gap-2 ${
                     isActive
-                      ? 'bg-[#163156] border-[#00D9FF]'
-                      : 'bg-[#071426] border-white/12 hover:border-[#00D9FF]/50'
+                      ? 'bg-[#122444] border-[#20C9F2]'
+                      : 'bg-[#0B1220] border-white/12 hover:border-[#20C9F2]/50'
                   }`}
                 >
-                  <TemplateMiniPreview
-                    templateId={tpl.previewKind}
-                    accent={activeThemeDef.swatches[1]}
-                    secondary={activeThemeDef.swatches[2]}
-                  />
-                  <div className="space-y-0.5 min-w-0">
+                  <TemplateMiniPreview templateId={tpl.previewKind} />
+                  <div className="space-y-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-bold text-white truncate">{tpl.name}</p>
                       {isActive ? (
-                        <span className="text-[10px] font-bold text-[#00D9FF] uppercase shrink-0">
-                          Active
-                        </span>
-                      ) : tpl.groupId === 'events' ? (
-                        <span className="text-[10px] font-semibold text-[#FF8A24] shrink-0">
-                          Preview
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C7F36B] uppercase shrink-0">
+                          <Check className="w-3 h-3" /> Active
                         </span>
                       ) : (
-                        <span className="text-[10px] font-mono-tabular text-slate-400 shrink-0">
-                          {tpl.aspect}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {tpl.swatches.map((hex) => (
+                            <span
+                              key={hex}
+                              style={{ backgroundColor: hex }}
+                              className="w-2.5 h-2.5 rounded-full border border-white/20"
+                            />
+                          ))}
+                        </div>
                       )}
                     </div>
-                    <p className="text-[10px] text-[#00D9FF]/85 truncate">{tpl.bengaliName}</p>
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span className="text-[#20C9F2]/90 truncate">{tpl.bengaliName}</span>
+                      <span className="font-mono-tabular text-[9px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
+                        {tpl.layoutTag}
+                      </span>
+                    </div>
                     <p className="text-[10px] text-slate-400 line-clamp-2 leading-snug">
                       {tpl.description}
                     </p>
+                    <div className="pt-1 flex items-center justify-between gap-2 border-t border-white/10">
+                      <button
+                        type="button"
+                        data-testid={`select-theme-${tpl.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectTemplate(tpl);
+                        }}
+                        className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer ${
+                          isActive
+                            ? 'bg-[#176BEB] text-white'
+                            : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                        }`}
+                      >
+                        {isActive ? 'Selected' : 'Select'}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`set-default-theme-${tpl.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSetDefaultTheme(tpl.id);
+                        }}
+                        className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer ${
+                          isDefault
+                            ? 'text-[#C7F36B] font-bold'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {isDefault ? '★ Default' : 'Set Default'}
+                      </button>
+                    </div>
                   </div>
-                </button>
+                </div>
               );
             })}
-          </div>
-
-          {/* Independent Color Theme Switcher (11 Themes) */}
-          <div className="pt-3 border-t border-white/10 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                <Palette className="w-3.5 h-3.5 text-[#00D9FF]" />
-                <span>Color Theme ({OVERLAY_THEME_LIST.length} Palettes)</span>
-              </span>
-              <span className="text-[10px] text-slate-400">Works on every template</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[240px] overflow-y-auto pr-1">
-              {OVERLAY_THEME_LIST.map((theme) => {
-                const isSelected = activeThemeId === theme.id;
-                return (
-                  <button
-                    key={theme.id}
-                    type="button"
-                    data-testid={`theme-btn-${theme.id}`}
-                    aria-pressed={isSelected}
-                    onClick={() => handlePatch({ overlayTheme: theme.id })}
-                    className={`min-h-[50px] p-2 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-2.5 ${
-                      isSelected
-                        ? 'bg-[#163156] border-[#00D9FF] text-white'
-                        : 'bg-[#071426] border-white/12 text-slate-300 hover:border-white/30 hover:text-white'
-                    }`}
-                  >
-                    <div className="flex flex-col gap-0.5 shrink-0 w-7">
-                      <span
-                        className="h-2.5 w-full rounded-sm border border-white/15"
-                        style={{ backgroundColor: theme.swatches[0] }}
-                      />
-                      <div className="flex gap-0.5">
-                        <span
-                          className="h-2 flex-1 rounded-sm"
-                          style={{ backgroundColor: theme.swatches[1] }}
-                        />
-                        <span
-                          className="h-2 flex-1 rounded-sm"
-                          style={{ backgroundColor: theme.swatches[2] }}
-                        />
-                      </div>
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold leading-tight truncate">{theme.name}</p>
-                      <p className="text-[10px] text-slate-400 leading-tight truncate mt-0.5">
-                        {theme.bengaliName}
-                      </p>
-                    </div>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-[#00D9FF] shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
           </div>
         </div>
       )}

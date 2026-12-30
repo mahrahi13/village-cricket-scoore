@@ -127,17 +127,16 @@ export type OverlayManualAnimationType =
   | 'MATCH_RESULT';
 
 export type OverlayThemeId =
-  | 'vcl-pro'
-  | 'ipl-gold'
-  | 'glass-broadcast'
-  | 'esports-slate'
-  | 'bengal-tiger'
-  | 'obsidian-rose'
-  | 'royal-emerald'
-  | 'arctic-glass'
-  | 'copper-stadium'
-  | 'midnight-sapphire'
-  | 'monochrome-hc';
+  | 'prime-broadcast'
+  | 'midnight-pro'
+  | 'emerald-league'
+  | 'neon-pulse'
+  | 'glass-studio'
+  | 'royal-championship'
+  | 'scoreline-ultra'
+  | 'data-grid-pro'
+  | 'boundary-burst'
+  | 'retro-modern';
 
 export interface BroadcastSettingsDoc {
   layoutMode: '16:9' | 'LOWER_THIRD' | '9:16';
@@ -775,6 +774,13 @@ export async function deletePlayerDoc(playerId: string): Promise<void> {
 }
 
 const knownExistingMatches = new Set<string>();
+const lastPublishedMatchStatus = new Map<string, LiveScoreStateDoc['status']>();
+
+export function markMatchExistsInFirestore(matchId: string): void {
+  if (/^[a-zA-Z0-9_-]{1,128}$/.test(matchId)) {
+    knownExistingMatches.add(matchId);
+  }
+}
 
 export async function matchExistsInFirestore(matchId: string): Promise<boolean> {
   if (knownExistingMatches.has(matchId)) return true;
@@ -1195,8 +1201,8 @@ export async function publishLiveScoreState(
           typeof retryErr === 'object' && retryErr !== null && 'code' in retryErr
             ? String((retryErr as { code?: unknown }).code)
             : '';
-        // Attempt validated core-only scoreboard write to isolate whether an extended field
-        // or an auth/rules/App Check issue caused the rejection.
+        // Attempt a safe payload retaining player names, stats, and over balls first so a
+        // single unrelated optional field rejection never blanks out player names on OBS.
         const corePayload: Record<string, unknown> = {
           matchId: sanitized.matchId,
           status: sanitized.status,
@@ -1216,25 +1222,70 @@ export async function publishLiveScoreState(
         if (sanitized.battingTeamId !== undefined) {
           corePayload.battingTeamId = sanitized.battingTeamId;
         }
+        const playerCorePayload: Record<string, unknown> = { ...corePayload };
+        for (const key of [
+          'targetRuns',
+          'requiredRunRate',
+          'partnershipRuns',
+          'partnershipBalls',
+          'strikerId',
+          'strikerName',
+          'strikerRuns',
+          'strikerBalls',
+          'strikerFours',
+          'strikerSixes',
+          'nonStrikerId',
+          'nonStrikerName',
+          'nonStrikerRuns',
+          'nonStrikerBalls',
+          'nonStrikerFours',
+          'nonStrikerSixes',
+          'bowlerId',
+          'bowlerName',
+          'bowlerOvers',
+          'bowlerMaidens',
+          'bowlerRuns',
+          'bowlerWickets',
+          'currentOverBalls',
+          'lastCompletedOverBalls',
+          'lastCompletedOverBowler',
+          'lastCompletedOverRuns',
+          'lastCompletedOverWickets',
+        ] as const) {
+          if (sanitized[key] !== undefined) {
+            playerCorePayload[key] = sanitized[key];
+          }
+        }
         try {
-          await setDoc(scoreStateRef, corePayload);
+          await setDoc(scoreStateRef, playerCorePayload);
           console.warn(
-            'score_state/current full payload rejected (core scoreboard synced OK). Rejected payload:',
+            'score_state/current full payload rejected (player scoreboard synced OK). Rejected payload:',
             {
               errCode: retryErrCode,
               payload: sanitized,
             }
           );
-        } catch (coreErr) {
-          console.error('score_state/current rejected payload shape:', {
-            errCode: retryErrCode,
-            coreErrCode:
-              typeof coreErr === 'object' && coreErr !== null && 'code' in coreErr
-                ? String((coreErr as { code?: unknown }).code)
-                : '',
-            payload: sanitized,
-          });
-          handleFirestoreError(retryErr, OperationType.WRITE, `matches/${matchId}/score_state/current`);
+        } catch {
+          try {
+            await setDoc(scoreStateRef, corePayload);
+            console.warn(
+              'score_state/current player payload rejected (core scoreboard synced OK). Rejected payload:',
+              {
+                errCode: retryErrCode,
+                payload: sanitized,
+              }
+            );
+          } catch (coreErr) {
+            console.error('score_state/current rejected payload shape:', {
+              errCode: retryErrCode,
+              coreErrCode:
+                typeof coreErr === 'object' && coreErr !== null && 'code' in coreErr
+                  ? String((coreErr as { code?: unknown }).code)
+                  : '',
+              payload: sanitized,
+            });
+            handleFirestoreError(retryErr, OperationType.WRITE, `matches/${matchId}/score_state/current`);
+          }
         }
       }
     } else {
@@ -1242,17 +1293,24 @@ export async function publishLiveScoreState(
     }
   }
 
-  try {
-    const matchPatch: Record<string, unknown> = {
-      status: state.status,
-      updatedAt: serverTimestamp(),
-    };
-    if (resultSummary) {
-      matchPatch.resultSummary = resultSummary.slice(0, 200);
+  // Only patch the parent match document when status actually changes or a resultSummary is set.
+  // Skipping redundant parent updates cuts write latency and listener churn in half on every ball.
+  const prevStatus = lastPublishedMatchStatus.get(matchId);
+  const statusChanged = prevStatus !== state.status;
+  if (statusChanged || resultSummary) {
+    try {
+      const matchPatch: Record<string, unknown> = {
+        status: state.status,
+        updatedAt: serverTimestamp(),
+      };
+      if (resultSummary) {
+        matchPatch.resultSummary = resultSummary.slice(0, 200);
+      }
+      await updateDoc(doc(db, 'matches', matchId), matchPatch);
+      lastPublishedMatchStatus.set(matchId, state.status);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `matches/${matchId}`);
     }
-    await updateDoc(doc(db, 'matches', matchId), matchPatch);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `matches/${matchId}`);
   }
 }
 
@@ -1395,44 +1453,28 @@ export async function updateBroadcastSettingsDoc(
     updatedAt: serverTimestamp(),
   };
   const validOverlayThemes = new Set<string>([
-    'vcl-pro',
-    'ipl-gold',
-    'glass-broadcast',
-    'esports-slate',
-    'bengal-tiger',
-    'obsidian-rose',
-    'royal-emerald',
-    'arctic-glass',
-    'copper-stadium',
-    'midnight-sapphire',
-    'monochrome-hc',
+    'prime-broadcast',
+    'midnight-pro',
+    'emerald-league',
+    'neon-pulse',
+    'glass-studio',
+    'royal-championship',
+    'scoreline-ultra',
+    'data-grid-pro',
+    'boundary-burst',
+    'retro-modern',
   ]);
   const validTemplateIds = new Set<string>([
-    'classic-tv-lt',
-    'split-team-bar',
-    'centered-capsule',
-    'angled-ribbon',
-    'corner-score-bug',
-    'slim-ticker',
-    'two-row-compact',
-    'corner-badge',
-    'floating-pill',
-    'minimal-strip',
-    'batter-bowler-split',
-    'striker-spotlight',
-    'recent-balls-rail',
-    'chase-pressure',
-    'partnership-panel',
-    'v-stacked-cards',
-    'v-score-tower',
-    'v-header-center-bottom',
-    'v-split-panels',
-    'v-social-short',
-    'event-boundary-card',
-    'event-wicket-card',
-    'event-over-card',
-    'event-break-card',
-    'event-result-card',
+    'prime-broadcast',
+    'midnight-pro',
+    'emerald-league',
+    'neon-pulse',
+    'glass-studio',
+    'royal-championship',
+    'scoreline-ultra',
+    'data-grid-pro',
+    'boundary-burst',
+    'retro-modern',
   ]);
   const validVisibilityKeys = new Set<string>([
     'showTournamentName',

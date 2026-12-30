@@ -33,19 +33,19 @@ export const HdTeamEmblem: React.FC<HdTeamEmblemProps> = ({
   const sizeMap = {
     sm: 'w-11 h-11 text-sm rounded-lg',
     md: 'w-14 h-14 text-base rounded-xl',
-    lg: 'w-[76px] h-[76px] text-xl rounded-xl',
+    lg: 'w-[74px] h-[74px] text-xl rounded-xl',
     xl: 'w-24 h-24 text-2xl rounded-2xl',
   };
 
-  const primary = team?.primaryColor || '#00D9FF';
-  const secondary = team?.secondaryColor || '#10233D';
+  const primary = team?.primaryColor || '#176BEB';
+  const secondary = team?.secondaryColor || '#0B1220';
   const code = (team?.shortCode || fallbackCode).slice(0, 4).toUpperCase();
   const showImage = Boolean(team?.logoUrl && isSafeLogoUrl(team.logoUrl) && !failed);
 
   return (
     <div
       style={{
-        background: `linear-gradient(145deg, ${secondary} 0%, #071426 100%)`,
+        background: `linear-gradient(145deg, ${secondary} 0%, #0B1220 100%)`,
         borderColor: primary,
         boxShadow: '0 6px 18px rgba(0,0,0,0.45)',
       }}
@@ -62,7 +62,7 @@ export const HdTeamEmblem: React.FC<HdTeamEmblemProps> = ({
           className="w-full h-full object-cover"
         />
       ) : (
-        <span style={{ color: primary }} className="leading-none">
+        <span style={{ color: '#F8FAFC' }} className="leading-none">
           {code}
         </span>
       )}
@@ -76,7 +76,7 @@ interface AnimatedScoreTickerProps {
 }
 
 /**
- * Smooth compositor-only ticker that slides/pops sharply whenever runs or wickets change.
+ * Smooth compositor-only score ticker tuned to 280–340ms for clean TV broadcast updates.
  */
 export const AnimatedScoreTicker: React.FC<AnimatedScoreTickerProps> = ({
   value,
@@ -87,10 +87,10 @@ export const AnimatedScoreTicker: React.FC<AnimatedScoreTickerProps> = ({
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.span
           key={String(value)}
-          initial={{ opacity: 0, y: 18, scale: 0.94 }}
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -18, scale: 0.94 }}
-          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          exit={{ opacity: 0, y: -16, scale: 0.96 }}
+          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
           className="inline-block will-change-transform"
         >
           {value}
@@ -101,12 +101,12 @@ export const AnimatedScoreTicker: React.FC<AnimatedScoreTickerProps> = ({
 };
 
 /**
- * Sharp compositor-only sheen sweep bar rendered across the top edge of HD broadcast cards.
+ * Clean compositor-only accent sheen bar rendered across the top edge of broadcast cards.
  */
 export const BroadcastAccentSweep: React.FC<{
   gradient: string;
   heightClass?: string;
-}> = ({ gradient, heightClass = 'h-[5px]' }) => {
+}> = ({ gradient, heightClass = 'h-[4px]' }) => {
   return (
     <div className={`relative w-full ${heightClass} overflow-hidden shrink-0`}>
       <div className="absolute inset-0" style={{ background: gradient }} />
@@ -114,15 +114,15 @@ export const BroadcastAccentSweep: React.FC<{
         initial={{ x: '-110%' }}
         animate={{ x: '220%' }}
         transition={{
-          duration: 3.4,
+          duration: 3.2,
           repeat: Infinity,
-          repeatDelay: 4.5,
+          repeatDelay: 5.5,
           ease: [0.22, 1, 0.36, 1],
         }}
         className="absolute inset-y-0 w-1/3 will-change-transform"
         style={{
           background:
-            'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.75) 50%, rgba(255,255,255,0) 100%)',
+            'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.68) 50%, rgba(255,255,255,0) 100%)',
         }}
       />
     </div>
@@ -130,16 +130,16 @@ export const BroadcastAccentSweep: React.FC<{
 };
 
 /**
- * Animated radial/diagonal burst beams used inside 1920x1080 FOUR/SIX/WICKET stingers.
+ * Clean diagonal sweep and expanding perimeter rules for event stingers.
  */
 export const StingerSweepOverlay: React.FC<{ color: string }> = ({ color }) => {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       <motion.div
         initial={{ x: '-120%', opacity: 0 }}
-        animate={{ x: '240%', opacity: [0, 0.55, 0] }}
-        transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-        className="absolute -inset-y-8 w-44 skew-x-[-24deg] will-change-transform"
+        animate={{ x: '240%', opacity: [0, 0.45, 0] }}
+        transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+        className="absolute -inset-y-8 w-44 skew-x-[-22deg] will-change-transform"
         style={{
           background: `linear-gradient(90deg, transparent 0%, ${color} 50%, transparent 100%)`,
         }}
@@ -147,16 +147,16 @@ export const StingerSweepOverlay: React.FC<{ color: string }> = ({ color }) => {
       <motion.div
         initial={{ scaleX: 0 }}
         animate={{ scaleX: 1 }}
-        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
         style={{ background: color, transformOrigin: 'left center' }}
-        className="absolute top-0 inset-x-0 h-[6px]"
+        className="absolute top-0 inset-x-0 h-[5px]"
       />
       <motion.div
         initial={{ scaleX: 0 }}
         animate={{ scaleX: 1 }}
-        transition={{ duration: 0.45, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.42, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
         style={{ background: color, transformOrigin: 'right center' }}
-        className="absolute bottom-0 inset-x-0 h-[6px]"
+        className="absolute bottom-0 inset-x-0 h-[5px]"
       />
     </div>
   );
@@ -172,63 +172,65 @@ export interface EventFxPalette {
   gradient: string;
 }
 
+/**
+ * PRIME BROADCAST 2.0 event color semantics:
+ * FOUR #20C9F2 | SIX #FFC857 | WICKET #FF4D5D | WARNING/NO_BALL #FF9F43
+ */
 export function getEventFxPalette(
   eventType?: string | null,
-  themePrimary?: string
+  _themePrimary?: string
 ): EventFxPalette | null {
   if (eventType === 'FOUR') {
-    const c = themePrimary || '#00D9FF';
     return {
       label: 'BOUNDARY · FOUR (+4)',
-      accent: c,
-      accentLight: '#BAE6FD',
-      textColor: '#041221',
-      gradient: `linear-gradient(90deg, ${c} 0%, #38BDF8 50%, #E0F2FE 100%)`,
+      accent: '#20C9F2',
+      accentLight: '#99E9FC',
+      textColor: '#0B1220',
+      gradient: 'linear-gradient(90deg, #176BEB 0%, #20C9F2 55%, #99E9FC 100%)',
     };
   }
   if (eventType === 'SIX') {
     return {
       label: 'MAXIMUM · SIX (+6)',
-      accent: '#FF8A24',
-      accentLight: '#FFE08A',
-      textColor: '#1A0B02',
-      gradient: 'linear-gradient(90deg, #F59E0B 0%, #FFE08A 50%, #FF8A24 100%)',
+      accent: '#FFC857',
+      accentLight: '#FFE5A3',
+      textColor: '#0B1220',
+      gradient: 'linear-gradient(90deg, #E5A00D 0%, #FFC857 55%, #FFE5A3 100%)',
     };
   }
   if (eventType === 'NO_BALL') {
     return {
       label: 'NO BALL · FREE HIT (+1)',
-      accent: '#F59E0B',
-      accentLight: '#FDE68A',
-      textColor: '#1F0B04',
+      accent: '#FF9F43',
+      accentLight: '#FFD2A6',
+      textColor: '#0B1220',
       gradient:
-        'repeating-linear-gradient(-45deg, #F59E0B, #F59E0B 14px, #EF4444 14px, #EF4444 28px)',
+        'repeating-linear-gradient(-45deg, #FF9F43, #FF9F43 14px, #D97706 14px, #D97706 28px)',
     };
   }
   if (eventType === 'WICKET') {
     return {
       label: 'WICKET · OUT!',
-      accent: '#EF4444',
-      accentLight: '#FCA5A5',
+      accent: '#FF4D5D',
+      accentLight: '#FFA8B1',
       textColor: '#FFFFFF',
-      gradient: 'linear-gradient(90deg, #991B1B 0%, #EF4444 50%, #F87171 100%)',
+      gradient: 'linear-gradient(90deg, #B91C1C 0%, #FF4D5D 55%, #FB7185 100%)',
     };
   }
   if (eventType === 'MATCH_RESULT') {
     return {
       label: 'MATCH WINNER · CHAMPIONS',
-      accent: '#F5C451',
+      accent: '#FFC857',
       accentLight: '#FEF3C7',
-      textColor: '#1A1102',
-      gradient: 'linear-gradient(90deg, #D97706 0%, #FDE68A 48%, #F59E0B 100%)',
+      textColor: '#0B1220',
+      gradient: 'linear-gradient(90deg, #D97706 0%, #FFE5A3 50%, #FFC857 100%)',
     };
   }
   return null;
 }
 
 /**
- * Glossy sweep wave + shimmering edge glow projected directly across the bottom scoreboard bar
- * whenever a 4, 6, No Ball, or Wicket event plays simultaneously center-stage.
+ * Restrained glossy sweep wave projected across the scoreboard bar during active events.
  */
 export const ScoreboardEventWave: React.FC<{
   eventId: string;
@@ -246,57 +248,44 @@ export const ScoreboardEventWave: React.FC<{
       className="pointer-events-none absolute inset-0 overflow-hidden z-20"
       aria-hidden="true"
     >
-      {/* Full-bar luminous flash */}
       <motion.div
-        initial={{ opacity: 0.45 }}
-        animate={{ opacity: [0.45, 0.14, 0.28, 0] }}
-        transition={{ duration: 1.5, ease: [0.16, 1, 0.3, 1] }}
+        initial={{ opacity: 0.34 }}
+        animate={{ opacity: [0.34, 0.12, 0] }}
+        transition={{ duration: 1.15, ease: [0.16, 1, 0.3, 1] }}
         style={{
-          background: `linear-gradient(90deg, ${palette.accent}55 0%, ${palette.accentLight}44 50%, ${palette.accent}55 100%)`,
+          background: `linear-gradient(90deg, ${palette.accent}44 0%, ${palette.accentLight}33 50%, ${palette.accent}44 100%)`,
         }}
         className="absolute inset-0 will-change-transform"
       />
-      {/* Double diagonal specular energy beams racing left-to-right */}
       <motion.div
-        initial={{ x: '-120%', opacity: 0.9 }}
-        animate={{ x: '260%', opacity: [0.9, 0.95, 0] }}
-        transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
-        className="absolute -inset-y-6 w-72 skew-x-[-24deg] will-change-transform"
+        initial={{ x: '-120%', opacity: 0.85 }}
+        animate={{ x: '260%', opacity: [0.85, 0.85, 0] }}
+        transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+        className="absolute -inset-y-6 w-64 skew-x-[-22deg] will-change-transform"
         style={{
-          background: `linear-gradient(90deg, transparent 0%, ${palette.accentLight} 45%, ${palette.accent} 60%, transparent 100%)`,
+          background: `linear-gradient(90deg, transparent 0%, ${palette.accentLight} 48%, ${palette.accent} 62%, transparent 100%)`,
         }}
       />
-      <motion.div
-        initial={{ x: '-120%', opacity: 0.7 }}
-        animate={{ x: '260%', opacity: [0.7, 0.8, 0] }}
-        transition={{ duration: 0.95, delay: 0.28, ease: [0.16, 1, 0.3, 1] }}
-        className="absolute -inset-y-6 w-48 skew-x-[-24deg] will-change-transform"
-        style={{
-          background:
-            'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.75) 50%, transparent 100%)',
-        }}
-      />
-      {/* Animated glowing top & bottom perimeter rim */}
       <motion.div
         initial={{ scaleX: 0, opacity: 1 }}
         animate={{ scaleX: [0, 1, 1], opacity: [1, 1, 0] }}
-        transition={{ duration: 2.2, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 1.6, ease: [0.16, 1, 0.3, 1] }}
         style={{ background: palette.gradient, transformOrigin: 'left center' }}
-        className="absolute top-0 inset-x-0 h-[5px]"
+        className="absolute top-0 inset-x-0 h-[4px]"
       />
       <motion.div
         initial={{ scaleX: 0, opacity: 1 }}
         animate={{ scaleX: [0, 1, 1], opacity: [1, 1, 0] }}
-        transition={{ duration: 2.2, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 1.6, ease: [0.16, 1, 0.3, 1] }}
         style={{ background: palette.gradient, transformOrigin: 'right center' }}
-        className="absolute bottom-0 inset-x-0 h-[5px]"
+        className="absolute bottom-0 inset-x-0 h-[4px]"
       />
     </div>
   );
 };
 
 /**
- * Compact floating ribbon anchored right above the bottom scoreboard during 4, 6, No Ball, or Wicket.
+ * Crisp floating event ribbon integrated along the upper edge of the scoreboard.
  */
 export const ScoreboardEventRibbon: React.FC<{
   eventId: string;
@@ -311,17 +300,21 @@ export const ScoreboardEventRibbon: React.FC<{
       key={`sb-ribbon-${eventId}`}
       data-testid="scoreboard-event-ribbon"
       data-event-type={eventType}
-      initial={{ opacity: 0, y: 18, scale: 0.88 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 12, scale: 0.9 }}
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 8 }}
       transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
       style={{
         background: palette.gradient,
         color: palette.textColor,
-        boxShadow: `0 10px 28px ${palette.accent}66, inset 0 1px 0 rgba(255,255,255,0.65)`,
       }}
-      className="px-6 py-1.5 rounded-t-xl font-display text-base font-extrabold tracking-[0.2em] uppercase inline-flex items-center gap-2.5 ml-8 select-none"
+      className="px-5 py-1 font-display text-sm font-extrabold tracking-[0.2em] uppercase inline-flex items-center gap-2 select-none"
     >
+      <span
+        className="w-2 h-2 rounded-full"
+        style={{ backgroundColor: palette.textColor }}
+        aria-hidden="true"
+      />
       <span>{palette.label}</span>
     </motion.div>
   );

@@ -174,10 +174,10 @@ describe('overlayUtils', () => {
     assert.match(overlayPageSrc, /geometricPrecision/);
     assert.match(overlayPageSrc, /get\('theme'\)/);
     assert.match(broadcastCtrlSrc, /obs-hd-guide/);
-    assert.match(broadcastCtrlSrc, /theme-btn-/);
+    assert.match(broadcastCtrlSrc, /theme-card-/);
   });
 
-  it('provides 11 distinct HD broadcast overlay themes with normalization and ball badge tones', async () => {
+  it('provides 10 distinct PRIME BROADCAST 2.0 overlay themes with normalization and ball badge tones', async () => {
     const {
       DEFAULT_OVERLAY_THEME,
       OVERLAY_THEME_LIST,
@@ -186,43 +186,43 @@ describe('overlayUtils', () => {
       resolveOverlayTheme,
     } = await import('./overlayThemes');
 
-    assert.equal(DEFAULT_OVERLAY_THEME, 'vcl-pro');
-    assert.equal(OVERLAY_THEME_LIST.length, 11);
+    assert.equal(DEFAULT_OVERLAY_THEME, 'prime-broadcast');
+    assert.equal(OVERLAY_THEME_LIST.length, 10);
     assert.deepEqual(
       OVERLAY_THEME_LIST.map((t) => t.id),
       [
-        'vcl-pro',
-        'ipl-gold',
-        'glass-broadcast',
-        'esports-slate',
-        'bengal-tiger',
-        'obsidian-rose',
-        'royal-emerald',
-        'arctic-glass',
-        'copper-stadium',
-        'midnight-sapphire',
-        'monochrome-hc',
+        'prime-broadcast',
+        'midnight-pro',
+        'emerald-league',
+        'neon-pulse',
+        'glass-studio',
+        'royal-championship',
+        'scoreline-ultra',
+        'data-grid-pro',
+        'boundary-burst',
+        'retro-modern',
       ]
     );
 
-    assert.equal(normalizeOverlayThemeId('ipl-gold'), 'ipl-gold');
-    assert.equal(normalizeOverlayThemeId('glass-broadcast'), 'glass-broadcast');
-    assert.equal(normalizeOverlayThemeId('obsidian-rose'), 'obsidian-rose');
-    assert.equal(normalizeOverlayThemeId('midnight-sapphire'), 'midnight-sapphire');
-    assert.equal(normalizeOverlayThemeId('monochrome-hc'), 'monochrome-hc');
-    assert.equal(normalizeOverlayThemeId('unknown-theme'), null);
-    assert.equal(resolveOverlayTheme('unknown-theme').id, 'vcl-pro');
+    // Every theme must have a distinct layoutVariant or distinct visual identity
+    const layoutVariants = new Set(OVERLAY_THEME_LIST.map((t) => t.layoutVariant));
+    assert.equal(layoutVariants.size, 10, 'All 10 themes must have unique layoutVariant geometries');
 
-    const lightTheme = resolveOverlayTheme('glass-broadcast');
-    assert.equal(lightTheme.isLight, true);
-    const arcticTheme = resolveOverlayTheme('arctic-glass');
-    assert.equal(arcticTheme.isLight, true);
-    const goldTheme = resolveOverlayTheme('ipl-gold');
-    assert.equal(getThemedBallBadgeTone('4', goldTheme), goldTheme.ballFourClass);
-    assert.equal(getThemedBallBadgeTone('6', goldTheme), goldTheme.ballSixClass);
-    assert.equal(getThemedBallBadgeTone('W', goldTheme), goldTheme.ballWicketClass);
-    assert.equal(getThemedBallBadgeTone('1Wd', goldTheme), goldTheme.ballExtraClass);
-    assert.equal(getThemedBallBadgeTone('1', goldTheme), goldTheme.ballDefaultClass);
+    assert.equal(normalizeOverlayThemeId('prime-broadcast'), 'prime-broadcast');
+    assert.equal(normalizeOverlayThemeId('midnight-pro'), 'midnight-pro');
+    assert.equal(normalizeOverlayThemeId('royal-championship'), 'royal-championship');
+    assert.equal(normalizeOverlayThemeId('retro-modern'), 'retro-modern');
+    assert.equal(normalizeOverlayThemeId('unknown-theme'), null);
+    assert.equal(normalizeOverlayThemeId('midnight-navy'), null);
+    assert.equal(resolveOverlayTheme('unknown-theme').id, 'prime-broadcast');
+
+    const royalTheme = resolveOverlayTheme('royal-championship');
+    assert.equal(royalTheme.layoutVariant, 'royal-centerpiece');
+    assert.equal(getThemedBallBadgeTone('4', royalTheme), royalTheme.ballFourClass);
+    assert.equal(getThemedBallBadgeTone('6', royalTheme), royalTheme.ballSixClass);
+    assert.equal(getThemedBallBadgeTone('W', royalTheme), royalTheme.ballWicketClass);
+    assert.equal(getThemedBallBadgeTone('1Wd', royalTheme), royalTheme.ballExtraClass);
+    assert.equal(getThemedBallBadgeTone('1', royalTheme), royalTheme.ballDefaultClass);
   });
 
   it('resets current-over ball strip at completed over boundary and resolves completed over summary', async () => {
@@ -397,7 +397,7 @@ describe('overlayUtils', () => {
         layoutMode: '16:9',
         activeOverlayGraphic: 'RESULT',
         showSponsorBanner: true,
-        overlayTheme: 'ipl-gold',
+        overlayTheme: 'royal-championship',
       },
     });
 
@@ -487,6 +487,191 @@ describe('overlayUtils', () => {
     assert.equal(filledDoc.bowlerName, 'Hasan Mia');
     assert.equal(extractDisplayBatters(filledDoc, bareMatch).striker.name, 'Rafi Ahmed');
     assert.equal(extractDisplayBowler(filledDoc, bareMatch).name, 'Hasan Mia');
+  });
+
+  it('resolves real player names from scoreState IDs and team squads (captain-first) and shows last over balls on boundary', async () => {
+    const { extractOverBallDisplay } = await import('./overlayUtils');
+    const bareMatch: Match = {
+      ...SAMPLE_MATCH,
+      batters: undefined,
+      bowler: undefined,
+    };
+    const teamA = {
+      id: 'team-a',
+      name: 'Padma XI',
+      shortCode: 'PDM',
+      tournamentId: 'trn-1',
+      district: 'Rajshahi',
+      captainName: 'Shakib Khan',
+      primaryColor: '#00D9FF',
+      secondaryColor: '#071426',
+      matchesPlayed: 0,
+      wins: 0,
+      losses: 0,
+      nrr: 0,
+    };
+    const teamB = {
+      id: 'team-b',
+      name: 'Meghna XI',
+      shortCode: 'MGH',
+      tournamentId: 'trn-1',
+      district: 'Sylhet',
+      captainName: 'Taskin Ali',
+      primaryColor: '#10B981',
+      secondaryColor: '#061E16',
+      matchesPlayed: 0,
+      wins: 0,
+      losses: 0,
+      nrr: 0,
+    };
+    const squadPlayers = [
+      {
+        id: 'pa-1',
+        name: 'Tamim Roy',
+        teamId: 'team-a',
+        role: 'Batter' as const,
+        battingStyle: 'Left-hand bat' as const,
+        bowlingStyle: 'None',
+        jerseyNumber: 28,
+        matches: 0,
+        runs: 0,
+        wickets: 0,
+        strikeRate: 0,
+        economy: 0,
+      },
+      {
+        id: 'pa-2',
+        name: 'Shakib Khan',
+        teamId: 'team-a',
+        role: 'All-Rounder' as const,
+        battingStyle: 'Left-hand bat' as const,
+        bowlingStyle: 'Left-arm spin',
+        jerseyNumber: 75,
+        matches: 0,
+        runs: 0,
+        wickets: 0,
+        strikeRate: 0,
+        economy: 0,
+      },
+      {
+        id: 'pb-1',
+        name: 'Mushfiq Das',
+        teamId: 'team-b',
+        role: 'Wicketkeeper' as const,
+        battingStyle: 'Right-hand bat' as const,
+        bowlingStyle: 'None',
+        jerseyNumber: 15,
+        matches: 0,
+        runs: 0,
+        wickets: 0,
+        strikeRate: 0,
+        economy: 0,
+      },
+      {
+        id: 'pb-2',
+        name: 'Taskin Ali',
+        teamId: 'team-b',
+        role: 'Bowler' as const,
+        battingStyle: 'Left-hand bat' as const,
+        bowlingStyle: 'Right-arm fast',
+        jerseyNumber: 3,
+        matches: 0,
+        runs: 0,
+        wickets: 0,
+        strikeRate: 0,
+        economy: 0,
+      },
+    ];
+
+    // 1. Resolves by strikerId/nonStrikerId/bowlerId when names are omitted
+    const idOnlyState: LiveScoreStateDoc = {
+      matchId: 'm-id',
+      status: 'LIVE',
+      inningsNumber: 1,
+      battingTeamId: 'team-a',
+      runs: 18,
+      wickets: 0,
+      legalBalls: 8,
+      oversDisplay: '1.2',
+      currentRunRate: 13.5,
+      recentBalls: ['1', '4', '6', '0', '1', '2', '4', '0'],
+      strikerId: 'pa-1',
+      nonStrikerId: 'pa-2',
+      bowlerId: 'pb-2',
+      strikerRuns: 12,
+      strikerBalls: 5,
+      nonStrikerRuns: 6,
+      nonStrikerBalls: 3,
+      bowlerOvers: '1.2',
+      bowlerRuns: 18,
+      bowlerWickets: 0,
+      version: 4,
+    };
+    const byIdBatters = extractDisplayBatters(idOnlyState, bareMatch, {
+      players: squadPlayers,
+      battingTeam: teamA,
+      bowlingTeam: teamB,
+    });
+    assert.equal(byIdBatters.striker.name, 'Tamim Roy');
+    assert.equal(byIdBatters.striker.runs, 12);
+    assert.equal(byIdBatters.nonStriker?.name, 'Shakib Khan');
+    assert.equal(
+      extractDisplayBowler(idOnlyState, bareMatch, {
+        players: squadPlayers,
+        battingTeam: teamA,
+        bowlingTeam: teamB,
+      }).name,
+      'Taskin Ali'
+    );
+
+    // 2. Falls back to actual team squad (captain-first) when scoreState has neither names nor IDs
+    const strippedState: LiveScoreStateDoc = {
+      matchId: 'm-stripped',
+      status: 'LIVE',
+      inningsNumber: 1,
+      battingTeamId: 'team-a',
+      runs: 0,
+      wickets: 0,
+      legalBalls: 0,
+      oversDisplay: '0.0',
+      currentRunRate: 0,
+      recentBalls: [],
+      version: 1,
+    };
+    const squadBatters = extractDisplayBatters(strippedState, bareMatch, {
+      players: squadPlayers,
+      battingTeam: teamA,
+      bowlingTeam: teamB,
+    });
+    assert.equal(squadBatters.striker.name, 'Shakib Khan');
+    assert.equal(squadBatters.nonStriker?.name, 'Tamim Roy');
+    assert.equal(
+      extractDisplayBowler(strippedState, bareMatch, {
+        players: squadPlayers,
+        battingTeam: teamA,
+        bowlingTeam: teamB,
+      }).name,
+      'Taskin Ali'
+    );
+
+    // 3. Over ball display shows LAST OVER on completed over boundary instead of blank strip
+    const overBoundary = extractOverBallDisplay({
+      ...SAMPLE_SCORE,
+      legalBalls: 6,
+      currentOverBalls: [],
+      lastCompletedOverBalls: ['0', '4', '1', 'W', '6', '0'],
+    });
+    assert.equal(overBoundary.label, 'LAST OVER');
+    assert.equal(overBoundary.isCompletedOver, true);
+    assert.deepEqual(overBoundary.balls, ['0', '4', '1', 'W', '6', '0']);
+
+    const freshStart = extractOverBallDisplay({
+      ...strippedState,
+      currentOverBalls: [],
+    });
+    assert.equal(freshStart.label, 'THIS OVER');
+    assert.equal(freshStart.isCompletedOver, false);
+    assert.deepEqual(freshStart.balls, []);
   });
 });
 

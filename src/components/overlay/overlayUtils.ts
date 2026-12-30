@@ -5,6 +5,16 @@ import {
   LiveScoreStateDoc,
   OverlayManualAnimationType,
 } from '../../utils/firestoreService';
+import {
+  sortBowlingSquadCaptainFirst,
+  sortSquadCaptainFirst,
+} from '../../utils/managementHelpers';
+
+export interface DisplayEntityContext {
+  players?: Player[];
+  battingTeam?: Team;
+  bowlingTeam?: Team;
+}
 
 export interface OverlayRenderData {
   match: Match;
@@ -63,12 +73,49 @@ export function computeRemainingRunsAndBalls(
   };
 }
 
+function orderSquadForDisplay(
+  squad: Player[],
+  playingXI?: string[],
+  battingOrder?: string[]
+): Player[] {
+  const priority =
+    battingOrder && battingOrder.length > 0
+      ? battingOrder
+      : playingXI && playingXI.length > 0
+        ? playingXI
+        : [];
+  if (priority.length === 0) return squad;
+  const byId = new Map(squad.map((p) => [p.id, p]));
+  const ordered: Player[] = [];
+  for (const id of priority) {
+    const found = byId.get(id);
+    if (found) {
+      ordered.push(found);
+      byId.delete(id);
+    }
+  }
+  for (const rest of byId.values()) {
+    ordered.push(rest);
+  }
+  return ordered;
+}
+
+function lookupPlayerNameById(players: Player[] | undefined, id?: string): string {
+  if (!players?.length || !id?.trim()) return '';
+  const found = players.find((p) => p.id === id.trim());
+  return found?.name?.trim() ?? '';
+}
+
 export function extractDisplayBatters(
   scoreState: LiveScoreStateDoc,
-  match: Match
+  match: Match,
+  context?: DisplayEntityContext
 ): { striker: DisplayBatterStats; nonStriker?: DisplayBatterStats } {
-  const liveStrikerName = scoreState.strikerName?.trim() ?? '';
-  const liveNonStrikerName = scoreState.nonStrikerName?.trim() ?? '';
+  const players = context?.players;
+  const liveStrikerName =
+    scoreState.strikerName?.trim() || lookupPlayerNameById(players, scoreState.strikerId);
+  const liveNonStrikerName =
+    scoreState.nonStrikerName?.trim() || lookupPlayerNameById(players, scoreState.nonStrikerId);
 
   if (liveStrikerName || liveNonStrikerName) {
     const sRuns = scoreState.strikerRuns ?? 0;
@@ -99,48 +146,121 @@ export function extractDisplayBatters(
   }
 
   const sampleBatters = (match.batters ?? []).filter((b) => b.name?.trim());
-  const sampleStriker = sampleBatters.find((b) => b.onStrike) ?? sampleBatters[0];
-  const sampleNonStriker = sampleBatters.find((b) => b !== sampleStriker);
+  if (sampleBatters.length > 0) {
+    const sampleStriker = sampleBatters.find((b) => b.onStrike) ?? sampleBatters[0];
+    const sampleNonStriker = sampleBatters.find((b) => b !== sampleStriker);
 
-  const striker: DisplayBatterStats = sampleStriker
-    ? {
-        name: sampleStriker.name.trim(),
-        runs: sampleStriker.runs,
-        balls: sampleStriker.balls,
-        fours: sampleStriker.fours,
-        sixes: sampleStriker.sixes,
-        strikeRate:
-          sampleStriker.balls > 0
-            ? ((sampleStriker.runs / sampleStriker.balls) * 100).toFixed(1)
-            : '0.0',
-        onStrike: true,
-      }
-    : {
-        name: '',
-        runs: 0,
-        balls: 0,
-        fours: 0,
-        sixes: 0,
-        strikeRate: '0.0',
-        onStrike: true,
+    const striker: DisplayBatterStats = sampleStriker
+      ? {
+          name: sampleStriker.name.trim(),
+          runs: sampleStriker.runs,
+          balls: sampleStriker.balls,
+          fours: sampleStriker.fours,
+          sixes: sampleStriker.sixes,
+          strikeRate:
+            sampleStriker.balls > 0
+              ? ((sampleStriker.runs / sampleStriker.balls) * 100).toFixed(1)
+              : '0.0',
+          onStrike: true,
+        }
+      : {
+          name: '',
+          runs: 0,
+          balls: 0,
+          fours: 0,
+          sixes: 0,
+          strikeRate: '0.0',
+          onStrike: true,
+        };
+
+    const nonStriker: DisplayBatterStats | undefined = sampleNonStriker
+      ? {
+          name: sampleNonStriker.name.trim(),
+          runs: sampleNonStriker.runs,
+          balls: sampleNonStriker.balls,
+          fours: sampleNonStriker.fours,
+          sixes: sampleNonStriker.sixes,
+          strikeRate:
+            sampleNonStriker.balls > 0
+              ? ((sampleNonStriker.runs / sampleNonStriker.balls) * 100).toFixed(1)
+              : '0.0',
+          onStrike: false,
+        }
+      : undefined;
+
+    return { striker, nonStriker };
+  }
+
+  // Fallback to actual entered squad players for the batting team when score_state has no names yet
+  if (players?.length) {
+    const battingTeamId =
+      scoreState.battingTeamId ??
+      context?.battingTeam?.id ??
+      match.battingTeamId ??
+      match.battingFirstTeamId ??
+      match.teamAId;
+    const rawSquad = players.filter((p) => p.teamId === battingTeamId && p.name?.trim());
+    if (rawSquad.length > 0) {
+      const isTeamA = battingTeamId === match.teamAId;
+      const ordered = orderSquadForDisplay(
+        rawSquad,
+        isTeamA ? match.teamAPlayingXI : match.teamBPlayingXI,
+        isTeamA ? match.battingOrderTeamA : match.battingOrderTeamB
+      );
+      const hasExplicitOrder = isTeamA
+        ? Boolean(match.battingOrderTeamA?.length)
+        : Boolean(match.battingOrderTeamB?.length);
+      const sorted = hasExplicitOrder
+        ? ordered
+        : sortSquadCaptainFirst(ordered, context?.battingTeam?.captainName);
+      const s1 = sorted[0];
+      const s2 = sorted[1];
+      return {
+        striker: {
+          name: s1.name.trim(),
+          runs: scoreState.strikerRuns ?? 0,
+          balls: scoreState.strikerBalls ?? 0,
+          fours: scoreState.strikerFours ?? 0,
+          sixes: scoreState.strikerSixes ?? 0,
+          strikeRate:
+            (scoreState.strikerBalls ?? 0) > 0
+              ? (((scoreState.strikerRuns ?? 0) / (scoreState.strikerBalls ?? 1)) * 100).toFixed(1)
+              : '0.0',
+          onStrike: true,
+        },
+        nonStriker: s2
+          ? {
+              name: s2.name.trim(),
+              runs: scoreState.nonStrikerRuns ?? 0,
+              balls: scoreState.nonStrikerBalls ?? 0,
+              fours: scoreState.nonStrikerFours ?? 0,
+              sixes: scoreState.nonStrikerSixes ?? 0,
+              strikeRate:
+                (scoreState.nonStrikerBalls ?? 0) > 0
+                  ? (
+                      ((scoreState.nonStrikerRuns ?? 0) / (scoreState.nonStrikerBalls ?? 1)) *
+                      100
+                    ).toFixed(1)
+                  : '0.0',
+              onStrike: false,
+            }
+          : undefined,
       };
+    }
+  }
 
-  const nonStriker: DisplayBatterStats | undefined = sampleNonStriker
-    ? {
-        name: sampleNonStriker.name.trim(),
-        runs: sampleNonStriker.runs,
-        balls: sampleNonStriker.balls,
-        fours: sampleNonStriker.fours,
-        sixes: sampleNonStriker.sixes,
-        strikeRate:
-          sampleNonStriker.balls > 0
-            ? ((sampleNonStriker.runs / sampleNonStriker.balls) * 100).toFixed(1)
-            : '0.0',
-        onStrike: false,
-      }
-    : undefined;
-
-  return { striker, nonStriker };
+  return {
+    striker: {
+      name: '',
+      runs: 0,
+      balls: 0,
+      fours: 0,
+      sixes: 0,
+      strikeRate: '0.0',
+      onStrike: true,
+    },
+    nonStriker: undefined,
+  };
 }
 
 function parseOversToBalls(oversDisplay: string): number {
@@ -152,9 +272,12 @@ function parseOversToBalls(oversDisplay: string): number {
 
 export function extractDisplayBowler(
   scoreState: LiveScoreStateDoc,
-  match: Match
+  match: Match,
+  context?: DisplayEntityContext
 ): DisplayBowlerStats {
-  const liveBowlerName = scoreState.bowlerName?.trim() ?? '';
+  const players = context?.players;
+  const liveBowlerName =
+    scoreState.bowlerName?.trim() || lookupPlayerNameById(players, scoreState.bowlerId);
   if (liveBowlerName) {
     const overs = scoreState.bowlerOvers ?? '0.0';
     const runsConceded = scoreState.bowlerRuns ?? 0;
@@ -180,6 +303,41 @@ export function extractDisplayBowler(
       wickets: match.bowler.wickets,
       economy: match.bowler.economy.toFixed(2),
     };
+  }
+
+  // Fallback to actual entered bowling squad players (captain/bowler first) when score_state has no bowler yet
+  if (players?.length) {
+    const battingTeamId =
+      scoreState.battingTeamId ??
+      context?.battingTeam?.id ??
+      match.battingTeamId ??
+      match.battingFirstTeamId ??
+      match.teamAId;
+    const bowlingTeamId =
+      context?.bowlingTeam?.id ??
+      (battingTeamId === match.teamAId ? match.teamBId : match.teamAId);
+    const rawSquad = players.filter((p) => p.teamId === bowlingTeamId && p.name?.trim());
+    if (rawSquad.length > 0) {
+      const isTeamA = bowlingTeamId === match.teamAId;
+      const ordered = orderSquadForDisplay(
+        rawSquad,
+        isTeamA ? match.teamAPlayingXI : match.teamBPlayingXI
+      );
+      const sorted = sortBowlingSquadCaptainFirst(ordered, context?.bowlingTeam?.captainName);
+      const firstBowler = sorted[0];
+      const overs = scoreState.bowlerOvers ?? '0.0';
+      const runsConceded = scoreState.bowlerRuns ?? 0;
+      const balls = parseOversToBalls(overs);
+      const economy = balls > 0 ? ((runsConceded * 6) / balls).toFixed(2) : '0.00';
+      return {
+        name: firstBowler.name.trim(),
+        overs,
+        maidens: scoreState.bowlerMaidens ?? 0,
+        runsConceded,
+        wickets: scoreState.bowlerWickets ?? 0,
+        economy,
+      };
+    }
   }
 
   return {
@@ -223,6 +381,29 @@ export function extractCurrentOverBalls(scoreState: LiveScoreStateDoc): string[]
     }
   }
   return collected;
+}
+
+export interface OverBallDisplay {
+  label: 'THIS OVER' | 'LAST OVER';
+  balls: string[];
+  isCompletedOver: boolean;
+}
+
+export function extractOverBallDisplay(scoreState: LiveScoreStateDoc): OverBallDisplay {
+  const current = extractCurrentOverBalls(scoreState);
+  if (current.length > 0) {
+    return { label: 'THIS OVER', balls: current, isCompletedOver: false };
+  }
+  if (scoreState.legalBalls > 0 && scoreState.legalBalls % 6 === 0) {
+    const prev =
+      scoreState.lastCompletedOverBalls && scoreState.lastCompletedOverBalls.length > 0
+        ? scoreState.lastCompletedOverBalls
+        : scoreState.recentBalls.slice(-6);
+    if (prev.length > 0) {
+      return { label: 'LAST OVER', balls: prev.slice(-8), isCompletedOver: true };
+    }
+  }
+  return { label: 'THIS OVER', balls: [], isCompletedOver: false };
 }
 
 export interface CompletedOverSummary {

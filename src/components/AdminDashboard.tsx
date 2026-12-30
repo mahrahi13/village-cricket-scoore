@@ -542,6 +542,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onAddPlayerToTeam={(teamId) => setPlayerModal({ editing: null, defaultTeamId: teamId })}
           onEditPlayer={(plr) => setPlayerModal({ editing: plr })}
           onReassignPlayerTeam={onReassignPlayerTeam}
+          onSetCaptain={(tm, captainName) => onSaveTeam({ ...tm, captainName })}
           onDeletePlayer={(plr) =>
             setDeleteTarget({
               type: 'player',
@@ -602,6 +603,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           defaultTeamId={playerModal.defaultTeamId}
           onClose={() => setPlayerModal(null)}
           onSave={onSavePlayer}
+          onSetCaptain={(tm, captainName) => onSaveTeam({ ...tm, captainName })}
         />
       )}
 

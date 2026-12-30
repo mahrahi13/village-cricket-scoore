@@ -24,15 +24,23 @@ export const MainScoreboardGraphic: React.FC<{
   showRunRate?: boolean;
   showRecentBalls?: boolean;
 }> = ({ data, activeAlert, showRunRate = true, showRecentBalls = true }) => {
-  const { match, tournament, teamA, teamB, battingTeam, bowlingTeam, scoreState, settings } = data;
+  const { match, tournament, teamA, teamB, battingTeam, bowlingTeam, players, scoreState, settings } = data;
   const theme = resolveOverlayTheme(settings.overlayTheme);
   const fxPalette = getEventFxPalette(activeAlert?.type, theme.primaryAccent);
   const { totalOvers, target, runsNeeded, ballsRemaining } = computeRemainingRunsAndBalls(
     scoreState,
     match
   );
-  const { striker, nonStriker } = extractDisplayBatters(scoreState, match);
-  const bowler = extractDisplayBowler(scoreState, match);
+  const { striker, nonStriker } = extractDisplayBatters(scoreState, match, {
+    players,
+    battingTeam,
+    bowlingTeam,
+  });
+  const bowler = extractDisplayBowler(scoreState, match, {
+    players,
+    battingTeam,
+    bowlingTeam,
+  });
   const currentOverBalls = extractCurrentOverBalls(scoreState);
   const visibleOverBalls = currentOverBalls.slice(-8);
   const legalInCurrentOver = currentOverBalls.filter(
